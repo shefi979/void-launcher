@@ -1,0 +1,16 @@
+*.iml
+.gradle
+/local.properties
+/.idea/
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+app/build
+# Keep template committed, ignore your real Firebase config if your repo is public
+# Comment the line below out if you use a private repo and want GitHub Actions to read it directly
+app/google-services.json
+*.jks
+*.keystore

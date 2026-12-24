@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="void_black">#09090B</color>
+    <color name="void_surface">#121216</color>
+    <color name="void_card">#18181D</color>
+    <color name="void_text">#F4F4F5</color>
+    <color name="void_muted">#8A8A96</color>
+    <color name="void_accent">#D4D4D8</color>
+</resources>
