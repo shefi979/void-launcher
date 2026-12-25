@@ -8,8 +8,13 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
+import androidx.core.content.ContextCompat
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -287,11 +292,31 @@ class StealthAudioService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var player: MediaPlayer? = null
     private var progressJob: Job? = null
+    private var audioManager: AudioManager? = null
+    private var focusRequest: AudioFocusRequest? = null
+    private var noisyReceiverRegistered = false
+
+    private val becomingNoisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                pausePlaybackNow()
+            }
+        }
+    }
+
+    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> pausePlaybackNow()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         ensureChannel()
     }
 
@@ -335,18 +360,65 @@ class StealthAudioService : Service() {
         return START_STICKY
     }
 
+    private fun pausePlaybackNow() {
+        val mp = player ?: return
+        if (mp.isPlaying) {
+            mp.pause()
+            stopProgressTicker()
+            unregisterNoisyReceiver()
+            _state.value = _state.value.copy(isPlaying = false, positionMs = mp.currentPosition.toLong())
+        }
+    }
+
+    private fun registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return
+        val filter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        runCatching {
+            ContextCompat.registerReceiver(this, becomingNoisyReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            noisyReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (!noisyReceiverRegistered) return
+        runCatching { unregisterReceiver(becomingNoisyReceiver) }
+        noisyReceiverRegistered = false
+    }
+
+    private fun requestAudioFocus(): Boolean {
+        val am = audioManager ?: return true
+        val req = focusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener(audioFocusChangeListener)
+            .build()
+            .also { focusRequest = it }
+        return am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun abandonAudioFocus() {
+        val am = audioManager ?: return
+        focusRequest?.let { runCatching { am.abandonAudioFocusRequest(it) } }
+    }
+
     private fun handleTogglePlay() {
         val current = _state.value
         val mp = player
         if (mp != null) {
             if (mp.isPlaying) {
-                mp.pause()
-                stopProgressTicker()
-                _state.value = current.copy(isPlaying = false, positionMs = mp.currentPosition.toLong())
+                pausePlaybackNow()
+                abandonAudioFocus()
             } else {
-                mp.start()
-                startProgressTicker()
-                _state.value = current.copy(isPlaying = true)
+                if (requestAudioFocus()) {
+                    registerNoisyReceiver()
+                    mp.start()
+                    startProgressTicker()
+                    _state.value = current.copy(isPlaying = true)
+                }
             }
         } else {
             val pool = current.visibleTracks
@@ -409,6 +481,11 @@ class StealthAudioService : Service() {
                 setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
                 setDataSource(applicationContext, track.uri)
                 setOnPreparedListener { ready ->
+                    if (!requestAudioFocus()) {
+                        _state.value = _state.value.copy(isPlaying = false)
+                        return@setOnPreparedListener
+                    }
+                    registerNoisyReceiver()
                     ready.start()
                     _state.value = _state.value.copy(
                         currentIndex = safeIdx,
@@ -456,6 +533,8 @@ class StealthAudioService : Service() {
 
     private fun releasePlayer() {
         stopProgressTicker()
+        unregisterNoisyReceiver()
+        abandonAudioFocus()
         player?.runCatching {
             if (isPlaying) stop()
             release()

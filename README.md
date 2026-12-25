@@ -2,7 +2,7 @@
 
 A minimalist, relaxed-tactile Android Home Screen Launcher built in **Kotlin + Jetpack Compose + Material 3**, crafted for daily personal use on a **Redmi Note 15 Pro 4G (HyperOS / Android)**.
 
-**Current Version:** `v4.5.0` (`versionCode = 15`) · **Package:** `com.personal.voidlauncher` · **SDK:** `minSdk 26` / `targetSdk 35` / `compileSdk 35`
+**Current Version:** `v4.5.1` (`versionCode = 16`) · **Package:** `com.personal.voidlauncher` · **SDK:** `minSdk 26` / `targetSdk 35` / `compileSdk 35`
 
 ---
 
@@ -101,7 +101,7 @@ app/src/main/java/com/personal/voidlauncher/
 1. **Install / Update APK**: If Google Play Protect blocks the sideloaded update due to `VolumeAccessibilityService`, temporarily toggle **Scan apps with Play Protect** off in Play Store, install, and turn it back on.
 2. **Notification Access** (for Swipe-Right panel & lock-screen filter): Settings → **Grant Notification Access** → enable **VoidLauncher Notifications**.
 3. **Volume Bar in Other Apps**: Settings → **Volume Bar Style → Enable Volume Bar in Other Apps** → **Accessibility → Downloaded apps → VoidLauncher Volume Bar** → toggle ON (if grayed out, open App Info → **Allow restricted settings** first).
-4. **In-App Version Check**: Scroll to the bottom of VoidLauncher **Settings** to see `VoidLauncher v4.5.0 (15)`.
+4. **In-App Version Check**: Scroll to the bottom of VoidLauncher **Settings** to see `VoidLauncher v4.5.1 (16)`.
 
 ### Known HyperOS Platform Limits (No-Root)
 - **Full-screen swipe gestures**: HyperOS blocks native swipe gestures for all third-party launchers (forced to 3-button navigation). Workaround: pair VoidLauncher with a gesture overlay app such as *Fluid Navigation Gestures* or *Edge Gestures*.
@@ -123,6 +123,7 @@ Optional Firebase sync: place your own `google-services.json` at `app/google-ser
 
 ## Changelog Highlights
 
+- **v4.5.1 (`16`)**: Auto-pause immediately when AirPods/Bluetooth/headphones disconnect (`ACTION_AUDIO_BECOMING_NOISY`) plus Android AudioFocus handling (pauses cleanly for calls/other media).
 - **v4.5.0 (`15`)**: Added 6 new colorful/abstract/curated themes (12 total) + thin `1.dp` theme-matched borders around all app icons and Home group tiles.
 - **v4.4.1 (`13`)**: Song durations shown in queue before tapping + collapsible inline lyrics panel below player.
 - **v4.4.0 (`12`)**: Strict Music-Only filter (excludes audiobooks/listening books), Favorites, Hide/Remove from queue, offline lyrics, in-Settings version label.
