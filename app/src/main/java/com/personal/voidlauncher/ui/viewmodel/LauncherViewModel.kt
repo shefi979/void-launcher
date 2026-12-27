@@ -11,6 +11,12 @@ import com.personal.voidlauncher.data.LauncherPreferences
 import com.personal.voidlauncher.data.Note
 import com.personal.voidlauncher.data.NotesRepository
 import com.personal.voidlauncher.data.RewardItem
+import com.personal.voidlauncher.shef.ShefAction
+import com.personal.voidlauncher.shef.ShefActionRouter
+import com.personal.voidlauncher.shef.ShefAiBrain
+import com.personal.voidlauncher.shef.ShefChatMessage
+import com.personal.voidlauncher.shef.ShefNotesController
+import com.personal.voidlauncher.shef.ShefStepRunner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +93,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     val rewards: StateFlow<List<RewardItem>> = notesRepo.rewards
     val syncStatus: StateFlow<NotesRepository.SyncStatus> = notesRepo.syncStatus
+
+    // --- Shef Hybrid Agent State ---
+    val shefGeminiApiKey: StateFlow<String> = prefs.shefGeminiApiKey
+        .stateIn(viewModelScope, SharingStarted.Eagerly, "")
+    val shefEarbudsName: StateFlow<String> = prefs.shefEarbudsName
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "")
+    val shefEarbudsMaxPercent: StateFlow<Int> = prefs.shefEarbudsMaxPercent
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 45)
+    val shefEarbudsLimitEnabled: StateFlow<Boolean> = prefs.shefEarbudsLimitEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    private val shefNotesController = ShefNotesController(notesRepo)
+    private val shefAiBrain = ShefAiBrain(geminiApiKeyProvider = { shefGeminiApiKey.value })
+    private val shefRouter = ShefActionRouter(application, shefNotesController, shefAiBrain)
+
+    private val _shefMessages = MutableStateFlow<List<ShefChatMessage>>(emptyList())
+    val shefMessages: StateFlow<List<ShefChatMessage>> = _shefMessages.asStateFlow()
+
+    private val _shefPendingAction = MutableStateFlow<ShefAction?>(null)
+    val shefPendingAction: StateFlow<ShefAction?> = _shefPendingAction.asStateFlow()
+
+    private val _shefBusy = MutableStateFlow(false)
+    val shefBusy: StateFlow<Boolean> = _shefBusy.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -229,6 +258,62 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteReward(rewardId: String) {
         viewModelScope.launch { notesRepo.deleteReward(rewardId) }
+    }
+
+    // --- Shef Actions ---
+    fun sendShefCommand(rawInput: String) {
+        val text = rawInput.trim()
+        if (text.isEmpty() || _shefBusy.value) return
+        _shefMessages.value = _shefMessages.value + ShefChatMessage(isUser = true, text = text)
+        _shefPendingAction.value = null
+        _shefBusy.value = true
+        viewModelScope.launch {
+            runCatching { shefRouter.handleCommand(text) }
+                .onSuccess { results ->
+                    val newMsgs = results.map { ShefChatMessage(isUser = false, text = it.message, isError = !it.ok) }
+                    _shefMessages.value = _shefMessages.value + newMsgs
+                    _shefPendingAction.value = results.firstOrNull { it.needsConfirmation && it.pendingAction != null }?.pendingAction
+                }
+                .onFailure { err ->
+                    _shefMessages.value = _shefMessages.value + ShefChatMessage(
+                        isUser = false,
+                        text = "Xəta: ${err.message ?: "bilinməyən xəta"}",
+                        isError = true,
+                    )
+                }
+            _shefBusy.value = false
+        }
+    }
+
+    fun confirmPendingShefAction() {
+        val pending = _shefPendingAction.value ?: return
+        _shefPendingAction.value = null
+        _shefBusy.value = true
+        viewModelScope.launch {
+            val res = shefRouter.execute(pending, confirmed = true)
+            _shefMessages.value = _shefMessages.value + ShefChatMessage(isUser = false, text = res.message, isError = !res.ok)
+            _shefBusy.value = false
+        }
+    }
+
+    fun cancelPendingShefAction() {
+        _shefPendingAction.value = null
+        _shefMessages.value = _shefMessages.value + ShefChatMessage(isUser = false, text = "Ləğv edildi.")
+    }
+
+    fun emergencyStopShef() {
+        ShefStepRunner.stop()
+        _shefPendingAction.value = null
+        _shefBusy.value = false
+        _shefMessages.value = _shefMessages.value + ShefChatMessage(isUser = false, text = "STOP: bütün addımlar dayandırıldı.")
+    }
+
+    fun saveShefApiKey(key: String) {
+        viewModelScope.launch { prefs.setShefGeminiApiKey(key) }
+    }
+
+    fun saveShefEarbudsConfig(enabled: Boolean, nameSubstring: String, maxPercent: Int) {
+        viewModelScope.launch { prefs.setShefEarbudsConfig(enabled, nameSubstring, maxPercent) }
     }
 
     override fun onCleared() {

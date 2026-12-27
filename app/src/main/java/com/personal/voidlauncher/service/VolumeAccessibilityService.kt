@@ -21,17 +21,21 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.personal.voidlauncher.data.LauncherPreferences
+import com.personal.voidlauncher.shef.ShefStepRunner
+import com.personal.voidlauncher.shef.ShefVolumeLimiter
 import com.personal.voidlauncher.ui.theme.VoidPalettes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
  * Replaces the volume bar inside other apps when enabled in Android Accessibility Settings.
  * Uses TYPE_ACCESSIBILITY_OVERLAY so it requires no extra "Display over other apps" permission.
+ * Also drives Shef's AI-app step runner and Bluetooth earbuds volume limiter.
  */
 class VolumeAccessibilityService : AccessibilityService() {
 
@@ -70,6 +74,7 @@ class VolumeAccessibilityService : AccessibilityService() {
     private var percentText: TextView? = null
     private var renderedStyle: String = ""
     private var renderedPaletteId: String = ""
+    private var volumeLimiter: ShefVolumeLimiter? = null
 
     private val hideRunnable = Runnable { removeOverlay() }
 
@@ -91,9 +96,24 @@ class VolumeAccessibilityService : AccessibilityService() {
                 currentPaletteId = paletteId
             }
         }
+
+        val limiter = ShefVolumeLimiter(applicationContext).also { it.start() }
+        volumeLimiter = limiter
+        scope.launch {
+            combine(
+                prefs.shefEarbudsLimitEnabled,
+                prefs.shefEarbudsName,
+                prefs.shefEarbudsMaxPercent,
+            ) { enabled, name, pct -> Triple(enabled, name, pct) }
+                .collectLatest { (enabled, name, pct) ->
+                    limiter.updateConfig(enabled, name, pct)
+                }
+        }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        ShefStepRunner.onEvent(this, event)
+    }
 
     override fun onInterrupt() {
         removeOverlay()
@@ -126,7 +146,11 @@ class VolumeAccessibilityService : AccessibilityService() {
         val am = audioManager ?: return
         val clamped = next.coerceIn(0, max)
         am.setStreamVolume(AudioManager.STREAM_MUSIC, clamped, 0)
-        mainHandler.post { showOrUpdateOverlay(clamped, max) }
+        volumeLimiter?.let { lim ->
+            if (lim.enabled && lim.isTargetConnected) lim.enforceCap()
+        }
+        val actual = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        mainHandler.post { showOrUpdateOverlay(actual, max) }
     }
 
     private fun showOrUpdateOverlay(level: Int, max: Int) {
@@ -385,6 +409,9 @@ class VolumeAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         isRunning = false
+        volumeLimiter?.stop()
+        volumeLimiter = null
+        ShefStepRunner.stop()
         removeOverlay()
         scope.cancel()
         super.onDestroy()

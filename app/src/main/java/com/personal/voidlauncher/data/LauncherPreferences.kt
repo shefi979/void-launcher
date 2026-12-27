@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -29,6 +30,10 @@ class LauncherPreferences(private val context: Context) {
         val PINNED_PACKAGES = stringSetPreferencesKey("pinned_packages")
         val CUSTOM_PINNED_ORDER = stringPreferencesKey("custom_pinned_order")
         val HOME_FOLDERS_JSON = stringPreferencesKey("home_folders_json")
+        val SHEF_GEMINI_API_KEY = stringPreferencesKey("shef_gemini_api_key")
+        val SHEF_EARBUDS_NAME = stringPreferencesKey("shef_earbuds_name")
+        val SHEF_EARBUDS_MAX_PCT = intPreferencesKey("shef_earbuds_max_pct")
+        val SHEF_EARBUDS_LIMIT_ENABLED = booleanPreferencesKey("shef_earbuds_limit_enabled")
     }
 
     val stealthMusicEnabled: Flow<Boolean> = context.dataStore.data
@@ -60,6 +65,18 @@ class LauncherPreferences(private val context: Context) {
 
     val homeFolders: Flow<List<HomeFolder>> = context.dataStore.data
         .map { HomeFolderCodec.decode(it[Keys.HOME_FOLDERS_JSON]) }
+
+    val shefGeminiApiKey: Flow<String> = context.dataStore.data
+        .map { it[Keys.SHEF_GEMINI_API_KEY] ?: "" }
+
+    val shefEarbudsName: Flow<String> = context.dataStore.data
+        .map { it[Keys.SHEF_EARBUDS_NAME] ?: "" }
+
+    val shefEarbudsMaxPercent: Flow<Int> = context.dataStore.data
+        .map { (it[Keys.SHEF_EARBUDS_MAX_PCT] ?: 45).coerceIn(5, 100) }
+
+    val shefEarbudsLimitEnabled: Flow<Boolean> = context.dataStore.data
+        .map { it[Keys.SHEF_EARBUDS_LIMIT_ENABLED] ?: false }
 
     val pinnedPackages: Flow<List<String>> = context.dataStore.data
         .map { prefs ->
@@ -109,6 +126,18 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun saveHomeFolders(folders: List<HomeFolder>) {
         context.dataStore.edit { it[Keys.HOME_FOLDERS_JSON] = HomeFolderCodec.encode(folders) }
+    }
+
+    suspend fun setShefGeminiApiKey(key: String) {
+        context.dataStore.edit { it[Keys.SHEF_GEMINI_API_KEY] = key.trim() }
+    }
+
+    suspend fun setShefEarbudsConfig(enabled: Boolean, nameSubstring: String, maxPercent: Int) {
+        context.dataStore.edit {
+            it[Keys.SHEF_EARBUDS_LIMIT_ENABLED] = enabled
+            it[Keys.SHEF_EARBUDS_NAME] = nameSubstring.trim()
+            it[Keys.SHEF_EARBUDS_MAX_PCT] = maxPercent.coerceIn(5, 100)
+        }
     }
 
     suspend fun togglePinnedPackage(packageName: String) {

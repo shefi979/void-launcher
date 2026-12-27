@@ -14,6 +14,9 @@
     <!-- Required to set real system alarms and timers from Clock blocks in Notes -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
+    <!-- Required for Shef uninstall prompts (Android still shows system confirm dialog) -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
     <!-- Local stealth audio player (zero lock-screen media card) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission
