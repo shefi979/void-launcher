@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -165,7 +167,7 @@ fun NotificationsPanelScreen(
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 32.dp),
+                contentPadding = PaddingValues(bottom = 80.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(notifications, key = { it.key }) { item ->
@@ -173,6 +175,8 @@ fun NotificationsPanelScreen(
                         item = item,
                         isWhatsApp = item.packageName in StealthMediaListenerService.LOCKSCREEN_ALLOWED_PACKAGES,
                         onOpen = {
+                            // Only open the app if the notification is still active in the top status bar
+                            if (!item.isActiveInStatusBar) return@NotificationCard
                             val opened = runCatching { item.contentIntent?.send() }.isSuccess
                             if (!opened) {
                                 runCatching {
@@ -199,17 +203,24 @@ private fun NotificationCard(
     val timeText = remember(item.timestamp) {
         SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.timestamp))
     }
+    val canOpen = item.isActiveInStatusBar
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (canOpen) 1f else 0.7f)
             .clip(RoundedCornerShape(VoidColors.TileRadius))
             .background(VoidColors.Card)
             .border(
                 width = 0.75.dp,
-                color = if (isWhatsApp) VoidColors.StealthActive.copy(alpha = 0.45f) else VoidColors.Border,
+                color = when {
+                    canOpen && isWhatsApp -> VoidColors.StealthActive.copy(alpha = 0.55f)
+                    canOpen -> VoidColors.Accent.copy(alpha = 0.4f)
+                    else -> VoidColors.Border
+                },
                 shape = RoundedCornerShape(VoidColors.TileRadius),
             )
-            .clickable(onClick = onOpen)
+            .then(if (canOpen) Modifier.clickable(onClick = onOpen) else Modifier)
             .padding(14.dp),
     ) {
         Row(
@@ -222,10 +233,18 @@ private fun NotificationCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f),
             ) {
+                if (canOpen) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(if (isWhatsApp) VoidColors.StealthActive else VoidColors.Accent),
+                    )
+                }
                 Text(
                     text = item.appName,
                     style = MaterialTheme.typography.labelMedium.copy(
-                        color = if (isWhatsApp) VoidColors.StealthActive else VoidColors.TextSecondary,
+                        color = if (isWhatsApp && canOpen) VoidColors.StealthActive else VoidColors.TextSecondary,
                         fontWeight = FontWeight.SemiBold,
                     ),
                 )

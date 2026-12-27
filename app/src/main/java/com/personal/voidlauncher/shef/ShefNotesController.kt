@@ -101,4 +101,47 @@ class ShefNotesController(private val notesRepo: NotesRepository) {
         notesRepo.moveToTrash(noteMatch)
         return ShefResult(true, "\"$displayTitle\" zibil qutusuna atıldı (30 gün saxlanılır).")
     }
+
+    suspend fun addSection(sectionTitle: String): ShefResult {
+        val clean = sectionTitle.trim().replaceFirstChar { it.uppercase() }
+        if (clean.isEmpty()) return ShefResult(false, "Blok adı boş ola bilməz.")
+
+        val active = notesRepo.allNotes.value.filterNot { it.isTrashed }
+        val targetNote = active.firstOrNull { it.isPinned } ?: active.firstOrNull()
+            ?: return addTask("", clean)
+
+        if (targetNote.sections.any { it.title.equals(clean, ignoreCase = true) }) {
+            return ShefResult(false, "\"$clean\" bloku artıq mövcuddur.")
+        }
+
+        val updated = targetNote.copy(
+            sections = targetNote.sections + NoteSection(
+                title = clean,
+                items = listOf(NoteItem(type = NoteItemType.TASK, text = "")),
+            ),
+        )
+        notesRepo.upsertNote(updated)
+        return ShefResult(true, "Yeni blok əlavə olundu: \"$clean\"")
+    }
+
+    suspend fun deleteSectionByQuery(query: String, confirmed: Boolean): ShefResult {
+        val active = notesRepo.allNotes.value.filterNot { it.isTrashed }
+        val targetNote = active.firstOrNull { it.isPinned } ?: active.firstOrNull()
+            ?: return ShefResult(false, "Aktiv not tapılmadı.")
+
+        val sectionMatch = ShefFuzzyMatcher.bestMatch(query, targetNote.sections, threshold = 0.50) { it.title }
+            ?: return ShefResult(false, "\"$query\" adlı blok tapılmadı.")
+
+        if (!confirmed) {
+            return ShefResult(
+                ok = true,
+                message = "\"${sectionMatch.title}\" blokunu silməyə əminsən?",
+                needsConfirmation = true,
+                pendingAction = ShefAction.NoteDeleteSection(sectionMatch.title, confirmRequired = false),
+            )
+        }
+        val updated = targetNote.copy(sections = targetNote.sections.filterNot { it.id == sectionMatch.id })
+        notesRepo.upsertNote(updated)
+        return ShefResult(true, "\"${sectionMatch.title}\" bloku silindi.")
+    }
 }

@@ -126,6 +126,19 @@ object ShefOfflineParser {
             return listOf(ShefAction.NoteCheck(m.groupValues[1].trim(), true))
         }
 
+        // Blok (section) əlavə et: "blok elave et: Gym" / "section add Projects"
+        Regex("""^(?:blok|section)\s+(?:elave et|add|yarat)\s+(.+)$""").find(text)?.let { m ->
+            return listOf(ShefAction.NoteAddSection(m.groupValues[1].trim()))
+        }
+
+        // Blok (section) sil: "Today blokunu sil" / "blok sil Tomorrow" / "section sil Gym"
+        Regex("""^(?:blok|bloku|section)\s+sil\s+(.+)$""").find(text)?.let { m ->
+            return listOf(ShefAction.NoteDeleteSection(m.groupValues[1].trim()))
+        }
+        Regex("""^(.+?)\s+(?:bloku|blokunu|section)\s+sil$""").find(text)?.let { m ->
+            return listOf(ShefAction.NoteDeleteSection(m.groupValues[1].trim()))
+        }
+
         // Not sil: "notu sil <ad>" / "<ad> notunu sil"
         Regex("""(?:notu|notunu|qeydi)\s+sil\s+(.+)$""").find(text)?.let { m ->
             return listOf(ShefAction.NoteDelete(m.groupValues[1].trim()))

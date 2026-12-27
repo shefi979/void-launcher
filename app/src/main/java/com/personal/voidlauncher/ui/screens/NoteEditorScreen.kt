@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -54,6 +56,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -145,6 +148,33 @@ fun NoteEditorScreen(
     var clockDragOffset by remember { mutableStateOf(Offset.Zero) }
     val sectionBounds = remember { mutableStateMapOf<String, Rect>() }
     var hoveredSectionId by remember { mutableStateOf<String?>(null) }
+
+    // Custom section creation & 5s hold-to-delete state
+    var showAddSectionDialog by remember { mutableStateOf(false) }
+    var newSectionName by remember { mutableStateOf("") }
+    var holdingDeleteSectionId by remember { mutableStateOf<String?>(null) }
+    var holdDeleteProgress by remember { mutableStateOf(0f) }
+
+    LaunchedEffect(holdingDeleteSectionId) {
+        val targetId = holdingDeleteSectionId ?: run {
+            holdDeleteProgress = 0f
+            return@LaunchedEffect
+        }
+        val totalMs = 5000L
+        val stepMs = 50L
+        var elapsed = 0L
+        while (holdingDeleteSectionId == targetId && elapsed < totalMs) {
+            delay(stepMs)
+            elapsed += stepMs
+            holdDeleteProgress = (elapsed.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+        }
+        if (holdingDeleteSectionId == targetId && elapsed >= totalMs) {
+            sections = sections.filterNot { it.id == targetId }
+            Toast.makeText(context, "Section deleted", Toast.LENGTH_SHORT).show()
+            holdingDeleteSectionId = null
+            holdDeleteProgress = 0f
+        }
+    }
 
     val scrollState = rememberScrollState()
 
@@ -317,9 +347,27 @@ fun NoteEditorScreen(
                                 Text(
                                     text = section.title,
                                     style = MaterialTheme.typography.titleMedium.copy(
-                                        color = if (section.title.equals("Today", true)) VoidColors.TextPrimary else VoidColors.TextSecondary,
+                                        color = when {
+                                            holdingDeleteSectionId == section.id -> VoidColors.Danger
+                                            section.title.equals("Today", true) -> VoidColors.TextPrimary
+                                            else -> VoidColors.TextSecondary
+                                        },
                                         fontWeight = FontWeight.SemiBold,
                                     ),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .pointerInput(section.id) {
+                                            detectTapGestures(
+                                                onPress = {
+                                                    holdingDeleteSectionId = section.id
+                                                    tryAwaitRelease()
+                                                    if (holdingDeleteSectionId == section.id) {
+                                                        holdingDeleteSectionId = null
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
                                 )
                                 if (isDropTarget) {
                                     Text(
@@ -341,6 +389,24 @@ fun NoteEditorScreen(
                                             .padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
+                            }
+
+                            if (holdingDeleteSectionId == section.id) {
+                                Spacer(Modifier.height(4.dp))
+                                LinearProgressIndicator(
+                                    progress = { holdDeleteProgress },
+                                    color = VoidColors.Danger,
+                                    trackColor = VoidColors.Border,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(99)),
+                                )
+                                Text(
+                                    text = "Hold 5s to delete section…",
+                                    style = MaterialTheme.typography.labelMedium.copy(color = VoidColors.Danger),
+                                    fontSize = 11.sp,
+                                )
                             }
 
                             Spacer(Modifier.height(6.dp))
@@ -375,6 +441,34 @@ fun NoteEditorScreen(
                             }
                         }
                     }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(VoidColors.Card)
+                            .border(0.75.dp, VoidColors.Border, RoundedCornerShape(14.dp))
+                            .clickable {
+                                newSectionName = ""
+                                showAddSectionDialog = true
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Add section",
+                            tint = VoidColors.TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Add custom section",
+                            style = MaterialTheme.typography.labelMedium.copy(color = VoidColors.TextSecondary),
+                        )
+                    }
+
                     Spacer(Modifier.height(80.dp))
                 }
 
@@ -602,6 +696,54 @@ fun NoteEditorScreen(
                 }
             }
         }
+    }
+
+    if (showAddSectionDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddSectionDialog = false },
+            containerColor = VoidColors.Surface,
+            titleContentColor = VoidColors.TextPrimary,
+            textContentColor = VoidColors.TextPrimary,
+            title = { Text("New section") },
+            text = {
+                OutlinedTextField(
+                    value = newSectionName,
+                    onValueChange = { newSectionName = it },
+                    singleLine = true,
+                    placeholder = { Text("e.g. Gym, BANM, 5-Year Plan", color = VoidColors.TextMuted) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = VoidColors.Border,
+                        unfocusedBorderColor = VoidColors.Border,
+                        focusedTextColor = VoidColors.TextPrimary,
+                        unfocusedTextColor = VoidColors.TextPrimary,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val clean = newSectionName.trim()
+                        if (clean.isNotEmpty()) {
+                            val newSec = NoteSection(
+                                title = clean,
+                                items = listOf(NoteItem(type = NoteItemType.TASK, text = "")),
+                            )
+                            sections = sections + newSec
+                            activeSectionId = newSec.id
+                        }
+                        showAddSectionDialog = false
+                    },
+                ) {
+                    Text("Add", color = VoidColors.TextPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddSectionDialog = false }) {
+                    Text("Cancel", color = VoidColors.TextMuted)
+                }
+            },
+        )
     }
 
     // Time Block Modifier Bottom Sheet (Alarm / Timer / Stopwatch)

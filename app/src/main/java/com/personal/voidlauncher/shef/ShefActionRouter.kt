@@ -36,6 +36,8 @@ class ShefActionRouter(
         is ShefAction.NoteAdd -> notesController.addTask(action.text, action.sectionTitle)
         is ShefAction.NoteCheck -> notesController.setCheckedByQuery(action.query, action.checked)
         is ShefAction.NoteDelete -> notesController.deleteByQuery(action.query, confirmed || !action.confirmRequired)
+        is ShefAction.NoteAddSection -> notesController.addSection(action.sectionTitle)
+        is ShefAction.NoteDeleteSection -> notesController.deleteSectionByQuery(action.sectionTitle, confirmed || !action.confirmRequired)
         is ShefAction.AskAiBackground -> {
             val screen = if (action.includeScreenText) ShefStepRunner.lastScreenText else null
             ShefResult(true, aiBrain.askBackground(action.prompt, screen))

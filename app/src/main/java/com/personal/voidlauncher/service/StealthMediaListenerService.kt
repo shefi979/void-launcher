@@ -25,6 +25,7 @@ data class CapturedNotification(
     val text: String,
     val timestamp: Long,
     val contentIntent: PendingIntent?,
+    val isActiveInStatusBar: Boolean = true,
 )
 
 class StealthMediaListenerService : NotificationListenerService() {
@@ -61,7 +62,7 @@ class StealthMediaListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || sbn.packageName == packageName) return
         if (!isNoiseNotification(sbn)) {
-            toCaptured(sbn)?.let { upsertCaptured(it) }
+            toCaptured(sbn, active = true)?.let { upsertCaptured(it) }
         }
 
         // Everything stays inside the Swipe-Right panel.
@@ -77,25 +78,36 @@ class StealthMediaListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        // Keep cancelled non-priority notifications visible in the Swipe-Right panel
-        if (sbn != null && (!priorityOnlyOnLockScreen || sbn.packageName in LOCKSCREEN_ALLOWED_PACKAGES)) {
+        if (sbn == null) return
+        // Keep suppressed non-priority notifications visible in the Swipe-Right panel,
+        // but mark them inactive so tapping them won't open the app after leaving the status bar.
+        if (priorityOnlyOnLockScreen && sbn.packageName !in LOCKSCREEN_ALLOWED_PACKAGES) {
+            markInactiveByKey(sbn.key)
+        } else {
             removeByKey(sbn.key)
         }
     }
 
     private fun refreshActiveNotifications() {
         runCatching {
+            val liveKeys = mutableSetOf<String>()
             val active = activeNotifications?.mapNotNull { sbn ->
                 if (sbn.packageName == packageName || isNoiseNotification(sbn)) null
-                else toCaptured(sbn)
+                else {
+                    liveKeys.add(sbn.key)
+                    toCaptured(sbn, active = true)
+                }
             }.orEmpty()
-            if (active.isNotEmpty()) {
-                val merged = (active + _notifications.value)
-                    .distinctBy { it.key }
-                    .sortedByDescending { it.timestamp }
-                    .take(100)
-                _notifications.value = merged
+
+            val existing = _notifications.value.map { item ->
+                if (item.key in liveKeys) item
+                else item.copy(isActiveInStatusBar = false)
             }
+            val merged = (active + existing)
+                .distinctBy { it.key }
+                .sortedByDescending { it.timestamp }
+                .take(100)
+            _notifications.value = merged
         }
     }
 
@@ -107,7 +119,7 @@ class StealthMediaListenerService : NotificationListenerService() {
         return title.isBlank() && text.isBlank()
     }
 
-    private fun toCaptured(sbn: StatusBarNotification): CapturedNotification? {
+    private fun toCaptured(sbn: StatusBarNotification, active: Boolean): CapturedNotification? {
         val n = sbn.notification ?: return null
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
@@ -134,6 +146,7 @@ class StealthMediaListenerService : NotificationListenerService() {
             text = body,
             timestamp = sbn.postTime,
             contentIntent = n.contentIntent,
+            isActiveInStatusBar = active,
         )
     }
 
@@ -163,6 +176,12 @@ class StealthMediaListenerService : NotificationListenerService() {
                 .sortedByDescending { it.timestamp }
                 .take(100)
             _notifications.value = next
+        }
+
+        private fun markInactiveByKey(key: String) {
+            _notifications.value = _notifications.value.map { item ->
+                if (item.key == key) item.copy(isActiveInStatusBar = false) else item
+            }
         }
 
         fun removeByKey(key: String) {

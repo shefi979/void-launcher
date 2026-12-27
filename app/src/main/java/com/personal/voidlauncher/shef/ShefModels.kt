@@ -26,6 +26,8 @@ sealed interface ShefAction {
     data class NoteAdd(val text: String, val sectionTitle: String = "Today") : ShefAction
     data class NoteCheck(val query: String, val checked: Boolean = true) : ShefAction
     data class NoteDelete(val query: String, val confirmRequired: Boolean = true) : ShefAction
+    data class NoteAddSection(val sectionTitle: String) : ShefAction
+    data class NoteDeleteSection(val sectionTitle: String, val confirmRequired: Boolean = true) : ShefAction
 
     // Yalnız AI-lər üçün (tətbiqi açmadan API ilə)
     data class AskAiBackground(val prompt: String, val includeScreenText: Boolean = false) : ShefAction

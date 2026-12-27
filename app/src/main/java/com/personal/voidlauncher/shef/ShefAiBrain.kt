@@ -23,6 +23,8 @@ class ShefAiBrain(
         - {"type":"note_add","text":"...","section":"Today"|"Tomorrow"|"To Do"}
         - {"type":"note_check","query":"...","checked":true|false}
         - {"type":"note_delete","query":"..."}
+        - {"type":"note_add_section","section":"..."}
+        - {"type":"note_delete_section","section":"..."}
         - {"type":"ask_ai_bg","prompt":"...","include_screen":true|false}
         - {"type":"send_prompt_ai_app","package":"com.google.android.apps.bard"|"com.anthropic.claude","prompt":"..."}
         - {"type":"reply","message":"short Azerbaijani reply"}
@@ -123,6 +125,8 @@ class ShefAiBrain(
                         "note_add" -> add(ShefAction.NoteAdd(obj.optString("text"), obj.optString("section", "Today")))
                         "note_check" -> add(ShefAction.NoteCheck(obj.optString("query"), obj.optBoolean("checked", true)))
                         "note_delete" -> add(ShefAction.NoteDelete(obj.optString("query")))
+                        "note_add_section" -> add(ShefAction.NoteAddSection(obj.optString("section")))
+                        "note_delete_section" -> add(ShefAction.NoteDeleteSection(obj.optString("section")))
                         "ask_ai_bg" -> add(ShefAction.AskAiBackground(obj.optString("prompt"), obj.optBoolean("include_screen")))
                         "send_prompt_ai_app" -> {
                             val pkg = obj.optString("package")
