@@ -2,7 +2,7 @@
 
 A minimalist, relaxed-tactile Android Home Screen Launcher built in **Kotlin + Jetpack Compose + Material 3**, crafted for daily personal use on a **Redmi Note 15 Pro 4G (HyperOS / Android)**.
 
-**Current Version:** `v4.5.1` (`versionCode = 16`) · **Package:** `com.personal.voidlauncher` · **SDK:** `minSdk 26` / `targetSdk 35` / `compileSdk 35`
+**Current Version:** `v4.7.0` (`versionCode = 20`) · **Package:** `com.personal.voidlauncher` · **SDK:** `minSdk 26` / `targetSdk 35` / `compileSdk 35`
 
 ---
 
@@ -11,6 +11,7 @@ A minimalist, relaxed-tactile Android Home Screen Launcher built in **Kotlin + J
 ### 3-Page Minimal Layout (`HorizontalPager`)
 - **Page 0 (Swipe Left) — Void Notes v2**
   - Three structured default sections: **Today**, **Tomorrow**, and **To Do** with interactive checkboxes
+  - **Custom sections & 5-second hold-to-delete**: Tap **Add custom section** to create distinctive blocks (e.g., *Gym*, *BANM*, *5-Year Plan*), and press-and-hold any section title (including defaults) for 5 seconds with an animated progress bar to delete it
   - Bottom formatting bar (`B` / `I` / `U` / `H` highlight)
   - Built-in **Clock** block: system Alarm (`ACTION_SET_ALARM`), countdown Timer (`ACTION_SET_TIMER`), and live Stopwatch
   - Transparent **Draw Over Text** Canvas overlay (5 colors, Pen vs Highlighter, Undo, Clear)
@@ -24,8 +25,17 @@ A minimalist, relaxed-tactile Android Home Screen Launcher built in **Kotlin + J
   - Minimal up-arrow button + swipe-up gesture for the App Drawer
 - **Page 2 (Swipe Right) — Notifications & Stealth Audio**
   - Mirrors **all** incoming app notifications cleanly
+  - **Status-bar-only tap-to-open**: Tapping a notification opens its app only while it is still active/unread in the top status bar (indicated by a subtle accent dot)
   - Optional lock-screen allowlist toggle: **IG, WhatsApp & Gmail only on lock screen** while everything else stays inside the Swipe-Right panel
   - Built-in **Local Stealth Audio Player** (plus optional toggle for **Other Apps** title-free `MediaSession` controls)
+
+### Shef — Hybrid Local Phone Agent (`shef/` + `ShefSheet`)
+Accessible from the floating **Shef** pill in the bottom-right corner across all pages:
+- **Offline Core (`ShefOfflineCore.kt`)**: Zero-latency Azerbaijani/English normalization (`ə→e`, `ı→i`, `qm→?`, aliases) + Levenshtein fuzzy matching for app launches, uninstall dialogs (`ACTION_DELETE`), flashlight, volume %, timers, settings shortcuts, and macros (*"dərs rejimi"*)
+- **Full Notes Control (`ShefNotesController.kt`)**: Directly adds tasks, checks off checkboxes by fuzzy match, moves notes to Trash (with confirmation), and creates/deletes custom note sections
+- **Hybrid AI Brain & Allowlist (`ShefAiBrain.kt`, `ShefModels.kt`)**: Optional Gemini Flash REST API fallback for complex/natural commands and background Q&A; prompt handoff into external apps is strictly allowlisted to **Gemini** (`com.google.android.apps.bard`) and **Claude** (`com.anthropic.claude`)
+- **Accessibility Step Runner (`ShefStepRunner.kt`)**: Tracks foreground app (*"bu tətbiqi sil"*), reads screen text, automates prompt paste/send for allowlisted AI apps, and includes an emergency **STOP** button
+- **Bluetooth Earbuds Volume Limiter (`ShefVolumeLimiter.kt`)**: Automatically caps media volume via `AudioDeviceCallback` when your target Bluetooth earbuds connect, with an in-sheet live volume readout & max % slider
 
 ### Card-Free Stealth Local Audio Player (`StealthAudioService`)
 Designed specifically so Android / HyperOS **never draws a lock-screen media card**:
@@ -41,7 +51,7 @@ Designed specifically so Android / HyperOS **never draws a lock-screen media car
 - Replaces the hardware volume bar **inside every app** using `TYPE_ACCESSIBILITY_OVERLAY` (no separate overlay permission required)
 - Live style picker in Settings: **Vertical Pill** (`36dp × 148dp` right-edge capsule), **Top Bar**, **Compact %**, or **Phone Default**
 - Dynamically matches the active theme palette colors
-- Uses `canRetrieveWindowContent="false"` so it cannot read screen content or passwords
+- Uses `canRetrieveWindowContent="true"` so **Shef** can inspect active AI app inputs and track foreground packages when enabled
 
 ### Full-Screen App Drawer & Instant Jumping
 - Single unified opaque full-screen `Column` (no split modal header)
@@ -69,13 +79,21 @@ app/src/main/java/com/personal/voidlauncher/
 ├── data/
 │   ├── AppRepository.kt                   # Installed app loading & package receiver
 │   ├── HomeFolder.kt                      # Home group model & JSON codec
-│   ├── LauncherPreferences.kt             # DataStore preferences
+│   ├── LauncherPreferences.kt             # DataStore preferences (incl. Shef & earbuds limiter)
 │   ├── NoteModel.kt / NoteJsonCodec.kt    # Void Notes v2 schema & migration codec
 │   └── NotesRepository.kt                 # Firestore + local JSON offline sync
+├── shef/
+│   ├── ShefModels.kt                      # Shared actions & strict Gemini/Claude allowlist
+│   ├── ShefOfflineCore.kt                 # Normalizer (ə→e, qm→?), Levenshtein matcher, offline parser
+│   ├── ShefNotesController.kt             # Direct Void Notes & custom section control
+│   ├── ShefAiBrain.kt                     # Optional Gemini Flash REST planner
+│   ├── ShefStepRunner.kt                  # Accessibility step runner + emergency STOP
+│   ├── ShefVolumeLimiter.kt               # Bluetooth earbuds max % volume cap
+│   └── ShefActionRouter.kt                # Unified offline-first command router
 ├── service/
 │   ├── StealthAudioService.kt             # Card-free local MP3/audio player
-│   ├── StealthMediaListenerService.kt     # Notification mirror & lock-screen filter
-│   └── VolumeAccessibilityService.kt      # System-wide custom volume overlay
+│   ├── StealthMediaListenerService.kt     # Notification mirror & active status-bar tracking
+│   └── VolumeAccessibilityService.kt      # System-wide custom volume overlay + Shef hooks
 └── ui/
     ├── components/
     │   ├── AppIconView.kt                 # 4 icon styles + thin theme-matched borders
@@ -86,12 +104,13 @@ app/src/main/java/com/personal/voidlauncher/
     │   ├── HomeScreen.kt                  # Wallpaper Home, pinned apps, folders
     │   ├── AppDrawerSheet.kt              # Full-screen drawer + A–Z edge scrubber
     │   ├── NotesPanelScreen.kt            # Void Notes v2, Trash, Rewards
-    │   ├── NoteEditorScreen.kt            # Formatting bar, clock block, canvas draw overlay
-    │   ├── NotificationsPanelScreen.kt    # Mirrored notifications & player switcher
+    │   ├── NoteEditorScreen.kt            # Formatting bar, clock block, custom sections, 5s delete
+    │   ├── NotificationsPanelScreen.kt    # Mirrored notifications & status-bar-only tap-to-open
+    │   ├── ShefSheet.kt                   # Floating Shef command UI, STOP, earbuds calibrator
     │   ├── SettingsSheet.kt               # Themes, feel, icons, volume, system shortcuts
-    │   └── LauncherRoot.kt                # 3-page HorizontalPager & back handling
+    │   └── LauncherRoot.kt                # 3-page HorizontalPager & floating Shef pill
     ├── theme/Theme.kt                     # 12 reactive VoidPalettes & relaxedPressable()
-    └── viewmodel/LauncherViewModel.kt     # State management, initials search, folders
+    └── viewmodel/LauncherViewModel.kt     # State management, initials search, folders, Shef
 ```
 
 ---
@@ -100,8 +119,9 @@ app/src/main/java/com/personal/voidlauncher/
 
 1. **Install / Update APK**: If Google Play Protect blocks the sideloaded update due to `VolumeAccessibilityService`, temporarily toggle **Scan apps with Play Protect** off in Play Store, install, and turn it back on.
 2. **Notification Access** (for Swipe-Right panel & lock-screen filter): Settings → **Grant Notification Access** → enable **VoidLauncher Notifications**.
-3. **Volume Bar in Other Apps**: Settings → **Volume Bar Style → Enable Volume Bar in Other Apps** → **Accessibility → Downloaded apps → VoidLauncher Volume Bar** → toggle ON (if grayed out, open App Info → **Allow restricted settings** first).
-4. **In-App Version Check**: Scroll to the bottom of VoidLauncher **Settings** to see `VoidLauncher v4.5.1 (16)`.
+3. **Accessibility Service** (for system-wide volume bar, Shef step runner & earbuds limiter): Settings → **Volume Bar Style → Enable Volume Bar in Other Apps** → **Accessibility → Downloaded apps → VoidLauncher Volume Bar** → toggle ON (if grayed out, open App Info → **Allow restricted settings** first).
+4. **HyperOS Background Reliability**: Enable **Autostart**, set Battery saver to **No restrictions**, and lock VoidLauncher in Recents.
+5. **In-App Version Check**: Scroll to the bottom of VoidLauncher **Settings** to confirm the installed version.
 
 ### Known HyperOS Platform Limits (No-Root)
 - **Full-screen swipe gestures**: HyperOS blocks native swipe gestures for all third-party launchers (forced to 3-button navigation). Workaround: pair VoidLauncher with a gesture overlay app such as *Fluid Navigation Gestures* or *Edge Gestures*.
@@ -111,7 +131,10 @@ app/src/main/java/com/personal/voidlauncher/
 
 ## Build & GitHub Actions
 
-This repo includes `.github/workflows/build-apk.yml` so every push to `main` builds a downloadable APK on GitHub Actions (free tier, zero local Android Studio required).
+This repo includes `.github/workflows/build-apk.yml` so every push to `main` builds downloadable Debug & Release APKs on GitHub Actions (free tier, zero local Android Studio required).
+
+- `VoidLauncher-debug-apk` uses `.debug` suffix so you can install it side-by-side without touching your main launcher or local notes.
+- `VoidLauncher-release-apk` is the main launcher APK.
 
 To build locally with Gradle:
 ```bash
@@ -123,6 +146,7 @@ Optional Firebase sync: place your own `google-services.json` at `app/google-ser
 
 ## Changelog Highlights
 
+- **v4.7.0 (`20`)**: Added **Shef** hybrid local phone agent (offline rules + fuzzy matching + optional Gemini Flash fallback + strict Gemini/Claude allowlist + Bluetooth earbuds volume limiter + floating `ShefSheet` UI), status-bar-only tap-to-open for mirrored notifications, custom note sections (**Add custom section**), 5-second hold-to-delete for any section header, and Shef section commands (`blok elave et` / `bloku sil`).
 - **v4.5.1 (`16`)**: Auto-pause immediately when AirPods/Bluetooth/headphones disconnect (`ACTION_AUDIO_BECOMING_NOISY`) plus Android AudioFocus handling (pauses cleanly for calls/other media).
 - **v4.5.0 (`15`)**: Added 6 new colorful/abstract/curated themes (12 total) + thin `1.dp` theme-matched borders around all app icons and Home group tiles.
 - **v4.4.1 (`13`)**: Song durations shown in queue before tapping + collapsible inline lyrics panel below player.
