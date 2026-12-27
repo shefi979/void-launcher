@@ -9,7 +9,7 @@ import java.net.URL
 
 class ShefAiBrain(
     private val geminiApiKeyProvider: () -> String,
-    private val model: String = "gemini-2.0-flash",
+    private val model: String = "gemini-2.5-flash",
 ) {
     private val systemPrompt = """
         You are Shef, a phone automation planner inside VoidLauncher.
@@ -69,13 +69,14 @@ class ShefAiBrain(
 
     private suspend fun callGemini(apiKey: String, prompt: String): String? = withContext(Dispatchers.IO) {
         runCatching {
-            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey"
+            val endpoint = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
             val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 8000
                 readTimeout = 15000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("x-goog-api-key", apiKey)
             }
 
             val payload = JSONObject().put(

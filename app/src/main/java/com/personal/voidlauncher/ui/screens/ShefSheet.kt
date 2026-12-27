@@ -214,7 +214,7 @@ fun ShefSheet(
                         onValueChange = { draftKey = it },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        placeholder = { Text("AIza...", fontSize = 12.sp) },
+                        placeholder = { Text("AQ....", fontSize = 12.sp) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = pal.accent,
                             unfocusedBorderColor = pal.border,
