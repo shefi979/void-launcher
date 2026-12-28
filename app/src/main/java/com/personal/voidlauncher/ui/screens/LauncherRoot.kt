@@ -67,6 +67,7 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
     val shefEarbudsName by viewModel.shefEarbudsName.collectAsStateWithLifecycle()
     val shefEarbudsMaxPct by viewModel.shefEarbudsMaxPercent.collectAsStateWithLifecycle()
     val shefEarbudsEnabled by viewModel.shefEarbudsLimitEnabled.collectAsStateWithLifecycle()
+    val isFlashlightOn by viewModel.isFlashlightOn.collectAsStateWithLifecycle()
 
     var showDrawer by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -208,11 +209,16 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
                 messages = shefMessages,
                 pendingAction = shefPendingAction,
                 isBusy = shefBusy,
+                isFlashlightOn = isFlashlightOn,
                 apiKey = shefApiKey,
                 earbudsName = shefEarbudsName,
                 earbudsMaxPercent = shefEarbudsMaxPct,
                 earbudsLimitEnabled = shefEarbudsEnabled,
                 onSend = viewModel::sendShefCommand,
+                onToggleFlashlight = viewModel::toggleFlashlight,
+                onSelectMessageTone = viewModel::selectShefMessageTone,
+                onOpenDraftPrefilled = viewModel::openShefDraftPrefilled,
+                onSendDraftDirect = viewModel::sendShefDraftDirect,
                 onConfirmPending = viewModel::confirmPendingShefAction,
                 onCancelPending = viewModel::cancelPendingShefAction,
                 onEmergencyStop = viewModel::emergencyStopShef,

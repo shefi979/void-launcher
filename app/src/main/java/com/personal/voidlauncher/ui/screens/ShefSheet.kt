@@ -1,5 +1,9 @@
 package com.personal.voidlauncher.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -29,13 +34,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -59,9 +69,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.voidlauncher.shef.MessageTone
 import com.personal.voidlauncher.shef.ShefAction
 import com.personal.voidlauncher.shef.ShefChatMessage
 import com.personal.voidlauncher.shef.ShefVolumeLimiter
+import com.personal.voidlauncher.shef.SmartMessageDraft
+import com.personal.voidlauncher.ui.theme.VoidPalette
 import com.personal.voidlauncher.ui.theme.VoidPalettes
 
 @Composable
@@ -70,11 +83,16 @@ fun ShefSheet(
     messages: List<ShefChatMessage>,
     pendingAction: ShefAction?,
     isBusy: Boolean,
+    isFlashlightOn: Boolean,
     apiKey: String,
     earbudsName: String,
     earbudsMaxPercent: Int,
     earbudsLimitEnabled: Boolean,
     onSend: (String) -> Unit,
+    onToggleFlashlight: () -> Unit,
+    onSelectMessageTone: (Long, MessageTone) -> Unit,
+    onOpenDraftPrefilled: (SmartMessageDraft) -> Unit,
+    onSendDraftDirect: (SmartMessageDraft) -> Unit,
     onConfirmPending: () -> Unit,
     onCancelPending: () -> Unit,
     onEmergencyStop: () -> Unit,
@@ -101,10 +119,9 @@ fun ShefSheet(
     }
 
     val quickChips = listOf(
-        "Dərs rejimi",
-        "Fənər yandır",
-        "Fənər söndür",
+        "settings apps",
         "WiFi",
+        "Stopwatch",
         "Bu tətbiqi sil",
     )
 
@@ -119,7 +136,9 @@ fun ShefSheet(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(top = 48.dp)
+                .padding(top = 40.dp)
+                .navigationBarsPadding()
+                .imePadding()
                 .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(pal.surface)
                 .border(
@@ -128,8 +147,6 @@ fun ShefSheet(
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 )
                 .clickable(enabled = false, onClick = {})
-                .navigationBarsPadding()
-                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
             // Header
@@ -188,7 +205,7 @@ fun ShefSheet(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             if (showConfig) {
                 val connectedBt = remember(showConfig) { ShefVolumeLimiter.connectedBluetoothNames(context) }
@@ -305,18 +322,19 @@ fun ShefSheet(
                 Spacer(Modifier.height(10.dp))
             }
 
-            // Messages list
+            // Messages list: flexibly shrinks when keyboard opens so input stays fixed above keyboard
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(220.dp),
+                    .weight(1f, fill = false)
+                    .heightIn(min = 120.dp, max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (messages.isEmpty()) {
                     item {
                         Text(
-                            text = "Nümunələr: \"Telegram aç\", \"not: SQL təkrar\", \"fizika eledim\", \"bu tətbiqi sil\", \"dərs rejimi\"",
+                            text = "Nümunələr: \"adəmə yaz evdəsən?\", \"5 dəqiqəlik taymer qur\", \"07:30 alarm\", \"settings apps\", \"not: SQL təkrar\"",
                             color = pal.textSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 8.dp),
@@ -324,27 +342,42 @@ fun ShefSheet(
                     }
                 } else {
                     items(messages, key = { it.id }) { msg ->
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(
-                                        when {
-                                            msg.isUser -> pal.accent.copy(alpha = 0.22f)
-                                            msg.isError -> Color(0xFFE5534B).copy(alpha = 0.16f)
-                                            else -> pal.cardElevated
-                                        }
-                                    )
-                                    .border(1.dp, pal.border, RoundedCornerShape(16.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = if (msg.isUser) Arrangement.End else Arrangement.Start,
                             ) {
-                                Text(
-                                    text = msg.text,
-                                    color = pal.textPrimary,
-                                    fontSize = 13.sp,
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(
+                                            when {
+                                                msg.isUser -> pal.accent.copy(alpha = 0.22f)
+                                                msg.isError -> Color(0xFFE5534B).copy(alpha = 0.16f)
+                                                else -> pal.cardElevated
+                                            }
+                                        )
+                                        .border(1.dp, pal.border, RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = msg.text,
+                                        color = pal.textPrimary,
+                                        fontSize = 13.sp,
+                                    )
+                                }
+                            }
+
+                            if (msg.messageDraft != null) {
+                                ShefMessageDraftCard(
+                                    pal = pal,
+                                    draft = msg.messageDraft,
+                                    onToneSelected = { tone -> onSelectMessageTone(msg.id, tone) },
+                                    onOpenPrefilled = { onOpenDraftPrefilled(msg.messageDraft) },
+                                    onSendDirect = { onSendDraftDirect(msg.messageDraft) },
                                 )
                             }
                         }
@@ -384,13 +417,36 @@ fun ShefSheet(
 
             Spacer(Modifier.height(8.dp))
 
-            // Quick command chips
+            // Quick command chips (single dynamic Flashlight toggle, no "Dərs rejimi")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isFlashlightOn) pal.accent.copy(alpha = 0.22f) else pal.cardElevated)
+                        .border(1.dp, if (isFlashlightOn) pal.accent else pal.border, RoundedCornerShape(50))
+                        .clickable { onToggleFlashlight() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isFlashlightOn) Icons.Rounded.FlashlightOff else Icons.Rounded.FlashlightOn,
+                        contentDescription = null,
+                        tint = if (isFlashlightOn) pal.accent else pal.textPrimary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (isFlashlightOn) "Fənəri söndür" else "Fənəri yandır",
+                        color = pal.textPrimary,
+                        fontSize = 12.sp,
+                    )
+                }
+
                 quickChips.forEach { chip ->
                     Box(
                         modifier = Modifier
@@ -407,7 +463,7 @@ fun ShefSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            // Input bar
+            // Fixed input bar right above keyboard
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -463,6 +519,137 @@ fun ShefSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ShefMessageDraftCard(
+    pal: VoidPalette,
+    draft: SmartMessageDraft,
+    onToneSelected: (MessageTone) -> Unit,
+    onOpenPrefilled: () -> Unit,
+    onSendDirect: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(pal.cardElevated)
+            .border(1.dp, pal.border, RoundedCornerShape(16.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = draft.recipientName,
+                color = pal.textPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(pal.accent.copy(alpha = 0.14f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = draft.app.label,
+                    color = pal.accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+
+        // • A  ° B  ° C radio selector — only the selected variant's text is shown below
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MessageTone.entries.forEach { tone ->
+                val selected = tone == draft.selectedTone
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) pal.accent.copy(alpha = 0.18f) else pal.surface)
+                        .border(1.dp, if (selected) pal.accent else pal.border, RoundedCornerShape(50))
+                        .clickable { onToneSelected(tone) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = if (selected) "•" else "°",
+                        color = if (selected) pal.accent else pal.textSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = tone.shortLabel,
+                        color = if (selected) pal.textPrimary else pal.textSecondary,
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(pal.surface)
+                .border(1.dp, pal.border.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                .padding(11.dp),
+        ) {
+            AnimatedContent(
+                targetState = draft.selectedTone,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "shef_msg_variant",
+            ) { tone ->
+                Text(
+                    text = draft.variants[tone] ?: draft.variants[MessageTone.RAW].orEmpty(),
+                    color = pal.textPrimary,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+
+        // Inline 2-button footer (NO extra follow-up prompt)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = onOpenPrefilled,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Özüm göndərim", fontSize = 11.sp, maxLines = 1, color = pal.textPrimary)
+            }
+            Button(
+                onClick = onSendDirect,
+                colors = ButtonDefaults.buttonColors(containerColor = pal.accent),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    text = if (draft.canReplyDirectly) "Birbaşa göndər" else "Tətbiqdə aç",
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    color = Color.White,
+                )
+            }
+        }
+
+        if (!draft.canReplyDirectly) {
+            Text(
+                text = "Bank təhlükəsizliyi üçün birbaşa göndərmə yalnız aktiv bildirişlərə cavabda işləyir.",
+                color = pal.textSecondary,
+                fontSize = 10.sp,
+            )
         }
     }
 }

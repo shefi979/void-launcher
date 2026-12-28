@@ -21,6 +21,16 @@ sealed interface ShefAction {
     data class SetVolumePercent(val percent: Int) : ShefAction
     data class SetFlashlight(val enabled: Boolean) : ShefAction
     data class SetTimer(val seconds: Int, val label: String = "Shef") : ShefAction
+    data class SetAlarm(val hour: Int, val minute: Int, val label: String = "Shef Alarm") : ShefAction
+    data object OpenStopwatch : ShefAction
+
+    // Ağıllı Mesaj (yalnız WhatsApp / Telegram — SMS yoxdur, AccessibilityService yoxdur)
+    data class DraftMessage(
+        val recipientName: String,
+        val app: MessageApp,
+        val rawText: String,
+        val defaultTone: MessageTone = MessageTone.POLITE,
+    ) : ShefAction
 
     // VoidLauncher Notes tam nəzarət
     data class NoteAdd(val text: String, val sectionTitle: String = "Today") : ShefAction
@@ -48,6 +58,7 @@ data class ShefResult(
     val message: String,
     val needsConfirmation: Boolean = false,
     val pendingAction: ShefAction? = null,
+    val messageDraft: SmartMessageDraft? = null,
 )
 
 data class ShefChatMessage(
@@ -55,4 +66,5 @@ data class ShefChatMessage(
     val isUser: Boolean,
     val text: String,
     val isError: Boolean = false,
+    val messageDraft: SmartMessageDraft? = null,
 )

@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.personal.voidlauncher.data.LauncherPreferences
+import com.personal.voidlauncher.shef.ShefNotificationReplyStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -61,6 +62,7 @@ class StealthMediaListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || sbn.packageName == packageName) return
+        ShefNotificationReplyStore.capture(sbn)
         if (!isNoiseNotification(sbn)) {
             toCaptured(sbn, active = true)?.let { upsertCaptured(it) }
         }
@@ -92,10 +94,14 @@ class StealthMediaListenerService : NotificationListenerService() {
         runCatching {
             val liveKeys = mutableSetOf<String>()
             val active = activeNotifications?.mapNotNull { sbn ->
-                if (sbn.packageName == packageName || isNoiseNotification(sbn)) null
+                if (sbn.packageName == packageName) null
                 else {
-                    liveKeys.add(sbn.key)
-                    toCaptured(sbn, active = true)
+                    ShefNotificationReplyStore.capture(sbn)
+                    if (isNoiseNotification(sbn)) null
+                    else {
+                        liveKeys.add(sbn.key)
+                        toCaptured(sbn, active = true)
+                    }
                 }
             }.orEmpty()
 

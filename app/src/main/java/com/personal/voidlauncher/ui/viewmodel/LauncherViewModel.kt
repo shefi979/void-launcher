@@ -2,6 +2,10 @@ package com.personal.voidlauncher.ui.viewmodel
 
 import android.app.Application
 import android.content.BroadcastReceiver
+import android.content.Context
+import android.hardware.camera2.CameraManager
+import android.os.Handler
+import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.personal.voidlauncher.data.AppInfo
@@ -11,12 +15,15 @@ import com.personal.voidlauncher.data.LauncherPreferences
 import com.personal.voidlauncher.data.Note
 import com.personal.voidlauncher.data.NotesRepository
 import com.personal.voidlauncher.data.RewardItem
+import com.personal.voidlauncher.shef.MessageTone
 import com.personal.voidlauncher.shef.ShefAction
 import com.personal.voidlauncher.shef.ShefActionRouter
 import com.personal.voidlauncher.shef.ShefAiBrain
 import com.personal.voidlauncher.shef.ShefChatMessage
 import com.personal.voidlauncher.shef.ShefNotesController
+import com.personal.voidlauncher.shef.ShefSmartMessageSender
 import com.personal.voidlauncher.shef.ShefStepRunner
+import com.personal.voidlauncher.shef.SmartMessageDraft
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -117,6 +124,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private val _shefBusy = MutableStateFlow(false)
     val shefBusy: StateFlow<Boolean> = _shefBusy.asStateFlow()
 
+    private val _isFlashlightOn = MutableStateFlow(false)
+    val isFlashlightOn: StateFlow<Boolean> = _isFlashlightOn.asStateFlow()
+
+    private val cameraManager: CameraManager? =
+        runCatching { application.getSystemService(Context.CAMERA_SERVICE) as CameraManager }.getOrNull()
+
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            _isFlashlightOn.value = enabled
+        }
+    }
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
@@ -138,6 +157,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         refreshApps()
         viewModelScope.launch { notesRepo.start() }
         packageReceiver = appRepo.registerPackageChangeReceiver { refreshApps() }
+        runCatching { cameraManager?.registerTorchCallback(torchCallback, Handler(Looper.getMainLooper())) }
     }
 
     fun refreshApps() {
@@ -261,6 +281,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     // --- Shef Actions ---
+    fun toggleFlashlight() {
+        val next = !_isFlashlightOn.value
+        viewModelScope.launch {
+            val res = shefRouter.execute(ShefAction.SetFlashlight(next), confirmed = true)
+            if (res.ok) _isFlashlightOn.value = next
+            _shefMessages.value = _shefMessages.value + ShefChatMessage(isUser = false, text = res.message, isError = !res.ok)
+        }
+    }
+
+    fun selectShefMessageTone(messageId: Long, tone: MessageTone) {
+        _shefMessages.value = _shefMessages.value.map { msg ->
+            if (msg.id == messageId && msg.messageDraft != null) {
+                msg.copy(messageDraft = msg.messageDraft.copy(selectedTone = tone))
+            } else msg
+        }
+    }
+
+    fun openShefDraftPrefilled(draft: SmartMessageDraft) {
+        val res = ShefSmartMessageSender.openPrefilled(getApplication(), draft)
+        _shefMessages.value = _shefMessages.value + ShefChatMessage(isUser = false, text = res.message, isError = !res.ok)
+    }
+
+    fun sendShefDraftDirect(draft: SmartMessageDraft) {
+        val res = ShefSmartMessageSender.sendDirectViaReply(getApplication(), draft)
+        _shefMessages.value = _shefMessages.value + ShefChatMessage(isUser = false, text = res.message, isError = !res.ok)
+    }
+
     fun sendShefCommand(rawInput: String) {
         val text = rawInput.trim()
         if (text.isEmpty() || _shefBusy.value) return
@@ -270,7 +317,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             runCatching { shefRouter.handleCommand(text) }
                 .onSuccess { results ->
-                    val newMsgs = results.map { ShefChatMessage(isUser = false, text = it.message, isError = !it.ok) }
+                    val newMsgs = results.map {
+                        ShefChatMessage(
+                            isUser = false,
+                            text = it.message,
+                            isError = !it.ok,
+                            messageDraft = it.messageDraft,
+                        )
+                    }
                     _shefMessages.value = _shefMessages.value + newMsgs
                     _shefPendingAction.value = results.firstOrNull { it.needsConfirmation && it.pendingAction != null }?.pendingAction
                 }
@@ -318,6 +372,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         notesRepo.stop()
+        runCatching { cameraManager?.unregisterTorchCallback(torchCallback) }
         packageReceiver?.let {
             runCatching { getApplication<Application>().unregisterReceiver(it) }
         }

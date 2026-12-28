@@ -33,6 +33,9 @@ class ShefActionRouter(
         is ShefAction.SetVolumePercent -> setVolume(action.percent)
         is ShefAction.SetFlashlight -> setFlashlight(action.enabled)
         is ShefAction.SetTimer -> setTimer(action.seconds, action.label)
+        is ShefAction.SetAlarm -> setAlarm(action.hour, action.minute, action.label)
+        is ShefAction.OpenStopwatch -> openStopwatch()
+        is ShefAction.DraftMessage -> buildMessageDraft(action)
         is ShefAction.NoteAdd -> notesController.addTask(action.text, action.sectionTitle)
         is ShefAction.NoteCheck -> notesController.setCheckedByQuery(action.query, action.checked)
         is ShefAction.NoteDelete -> notesController.deleteByQuery(action.query, confirmed || !action.confirmRequired)
@@ -49,6 +52,23 @@ class ShefActionRouter(
             else ShefResult(true, aiBrain.askBackground(action.question, screen))
         }
         is ShefAction.Reply -> ShefResult(true, action.message)
+    }
+
+    private suspend fun buildMessageDraft(action: ShefAction.DraftMessage): ShefResult {
+        val variants = aiBrain.generateMessageVariants(action.recipientName, action.rawText)
+        val replyTarget = ShefNotificationReplyStore.findBestMatch(action.app, action.recipientName)
+        val draft = SmartMessageDraft(
+            recipientName = replyTarget?.senderName ?: action.recipientName,
+            app = action.app,
+            variants = variants,
+            replyTarget = replyTarget,
+            selectedTone = action.defaultTone,
+        )
+        return ShefResult(
+            ok = true,
+            message = "${draft.recipientName} üçün ${draft.app.label} mesajı hazırdır:",
+            messageDraft = draft,
+        )
     }
 
     private fun resolvePackage(query: String): Pair<String, String>? {
@@ -108,8 +128,9 @@ class ShefActionRouter(
             SettingsTarget.ACCESSIBILITY -> Settings.ACTION_ACCESSIBILITY_SETTINGS
             SettingsTarget.APP_INFO -> Settings.ACTION_APPLICATION_SETTINGS
         }
+        val msg = if (target == SettingsTarget.APP_INFO) "Tətbiqlər bölməsi açıldı." else "Parametrlər açıldı."
         context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return ShefResult(true, "Parametrlər açıldı.")
+        return ShefResult(true, msg)
     }
 
     private fun setVolume(percent: Int): ShefResult {
@@ -142,9 +163,49 @@ class ShefActionRouter(
         }
         return runCatching {
             context.startActivity(intent)
-            ShefResult(true, "${seconds / 60} dəq taymer quruldu.")
+            val labelTime = when {
+                seconds >= 3600 && seconds % 3600 == 0 -> "${seconds / 3600} saat"
+                seconds >= 60 && seconds % 60 == 0 -> "${seconds / 60} dəq"
+                else -> "$seconds san"
+            }
+            ShefResult(true, "$labelTime taymer quruldu.")
         }.getOrElse {
             ShefResult(false, "Taymer qurula bilmədi.")
+        }
+    }
+
+    private fun setAlarm(hour: Int, minute: Int, label: String): ShefResult {
+        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            putExtra(AlarmClock.EXTRA_MESSAGE, label)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(intent)
+            val formatted = "%02d:%02d".format(hour, minute)
+            ShefResult(true, "$formatted üçün alarm quruldu.")
+        }.getOrElse {
+            ShefResult(false, "Alarm qurula bilmədi.")
+        }
+    }
+
+    private fun openStopwatch(): ShefResult {
+        val timersIntent = Intent(AlarmClock.ACTION_SHOW_TIMERS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(timersIntent)
+            ShefResult(true, "Saat tətbiqi açıldı (stopwatch / taymer).")
+        }.getOrElse {
+            runCatching {
+                context.startActivity(
+                    Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                ShefResult(true, "Saat tətbiqi açıldı.")
+            }.getOrElse {
+                ShefResult(false, "Saat tətbiqi açıla bilmədi.")
+            }
         }
     }
 
