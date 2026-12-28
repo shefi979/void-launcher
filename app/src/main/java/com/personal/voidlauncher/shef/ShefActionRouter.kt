@@ -15,6 +15,7 @@ class ShefActionRouter(
     private val context: Context,
     private val notesController: ShefNotesController,
     private val aiBrain: ShefAiBrain,
+    private val contactsProvider: () -> List<ShefContact> = { emptyList() },
 ) {
     private val pm: PackageManager = context.packageManager
 
@@ -55,18 +56,33 @@ class ShefActionRouter(
     }
 
     private suspend fun buildMessageDraft(action: ShefAction.DraftMessage): ShefResult {
-        val variants = aiBrain.generateMessageVariants(action.recipientName, action.rawText)
-        val replyTarget = ShefNotificationReplyStore.findBestMatch(action.app, action.recipientName)
+        val pool = contactsProvider()
+        val matched = ShefContactCodec.findInPool(action.recipientName, pool)
+            ?: return ShefResult(
+                ok = false,
+                message = if (pool.isEmpty()) {
+                    "Kontakt havuzun boşdur. Shef ayarları (Tune) → Kontakt Havuzu-ndan gündəlik danışdığın insanları/qrupları əlavə et."
+                } else {
+                    "\"${action.recipientName}\" kontakt havuzunda tapılmadı. Mesaj yalnız havuzdakı insan/qruplara göndərilir."
+                },
+            )
+
+        val variants = aiBrain.generateMessageVariants(matched.name, action.rawText)
+        val replyTarget = ShefNotificationReplyStore.findBestMatch(matched.app, matched.name)
+        val initialTone = if (action.defaultTone == MessageTone.RAW) MessageTone.RAW else matched.defaultTone
+
         val draft = SmartMessageDraft(
-            recipientName = replyTarget?.senderName ?: action.recipientName,
-            app = action.app,
+            recipientName = matched.name,
+            target = matched.target,
+            isGroup = matched.isGroup,
+            app = matched.app,
             variants = variants,
             replyTarget = replyTarget,
-            selectedTone = action.defaultTone,
+            selectedTone = initialTone,
         )
         return ShefResult(
             ok = true,
-            message = "${draft.recipientName} üçün ${draft.app.label} mesajı hazırdır:",
+            message = "${draft.recipientName} (${draft.app.label}) üçün mesaj hazırdır:",
             messageDraft = draft,
         )
     }

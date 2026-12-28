@@ -20,6 +20,7 @@ import com.personal.voidlauncher.shef.ShefAction
 import com.personal.voidlauncher.shef.ShefActionRouter
 import com.personal.voidlauncher.shef.ShefAiBrain
 import com.personal.voidlauncher.shef.ShefChatMessage
+import com.personal.voidlauncher.shef.ShefContact
 import com.personal.voidlauncher.shef.ShefNotesController
 import com.personal.voidlauncher.shef.ShefSmartMessageSender
 import com.personal.voidlauncher.shef.ShefStepRunner
@@ -110,10 +111,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 45)
     val shefEarbudsLimitEnabled: StateFlow<Boolean> = prefs.shefEarbudsLimitEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val shefContacts: StateFlow<List<ShefContact>> = prefs.shefContacts
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val shefNotesController = ShefNotesController(notesRepo)
     private val shefAiBrain = ShefAiBrain(geminiApiKeyProvider = { shefGeminiApiKey.value })
-    private val shefRouter = ShefActionRouter(application, shefNotesController, shefAiBrain)
+    private val shefRouter = ShefActionRouter(
+        context = application,
+        notesController = shefNotesController,
+        aiBrain = shefAiBrain,
+        contactsProvider = { shefContacts.value },
+    )
 
     private val _shefMessages = MutableStateFlow<List<ShefChatMessage>>(emptyList())
     val shefMessages: StateFlow<List<ShefChatMessage>> = _shefMessages.asStateFlow()
@@ -281,6 +289,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     // --- Shef Actions ---
+    fun addShefContact(contact: ShefContact) {
+        val updated = shefContacts.value + contact
+        viewModelScope.launch { prefs.saveShefContacts(updated) }
+    }
+
+    fun deleteShefContact(contactId: String) {
+        val updated = shefContacts.value.filterNot { it.id == contactId }
+        viewModelScope.launch { prefs.saveShefContacts(updated) }
+    }
+
     fun toggleFlashlight() {
         val next = !_isFlashlightOn.value
         viewModelScope.launch {

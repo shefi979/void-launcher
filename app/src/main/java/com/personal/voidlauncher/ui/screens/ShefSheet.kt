@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,9 +71,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.voidlauncher.shef.MessageApp
 import com.personal.voidlauncher.shef.MessageTone
 import com.personal.voidlauncher.shef.ShefAction
 import com.personal.voidlauncher.shef.ShefChatMessage
+import com.personal.voidlauncher.shef.ShefContact
 import com.personal.voidlauncher.shef.ShefVolumeLimiter
 import com.personal.voidlauncher.shef.SmartMessageDraft
 import com.personal.voidlauncher.ui.theme.VoidPalette
@@ -88,6 +92,9 @@ fun ShefSheet(
     earbudsName: String,
     earbudsMaxPercent: Int,
     earbudsLimitEnabled: Boolean,
+    contacts: List<ShefContact>,
+    onAddContact: (ShefContact) -> Unit,
+    onDeleteContact: (String) -> Unit,
     onSend: (String) -> Unit,
     onToggleFlashlight: () -> Unit,
     onSelectMessageTone: (Long, MessageTone) -> Unit,
@@ -110,6 +117,13 @@ fun ShefSheet(
     var draftBtName by remember(earbudsName) { mutableStateOf(earbudsName) }
     var draftCap by remember(earbudsMaxPercent) { mutableFloatStateOf(earbudsMaxPercent.toFloat()) }
     var draftEnabled by remember(earbudsLimitEnabled) { mutableStateOf(earbudsLimitEnabled) }
+
+    // Contact Pool form state
+    var cName by remember { mutableStateOf("") }
+    var cAliases by remember { mutableStateOf("") }
+    var cTarget by remember { mutableStateOf("") }
+    var cApp by remember { mutableStateOf(MessageApp.WHATSAPP) }
+    var cIsGroup by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
@@ -177,7 +191,7 @@ fun ShefSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (apiKey.isBlank()) "Oflayn rejim (API açarı boşdur)" else "Hibrid rejim (oflayn + Gemini Flash)",
+                        text = if (apiKey.isBlank()) "Oflayn rejim (havuz: ${contacts.size} kontakt)" else "Hibrid rejim (havuz: ${contacts.size} kontakt)",
                         color = pal.textSecondary,
                         fontSize = 11.sp,
                     )
@@ -214,12 +228,170 @@ fun ShefSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState())
                         .clip(RoundedCornerShape(18.dp))
                         .background(pal.cardElevated)
                         .border(1.dp, pal.border, RoundedCornerShape(18.dp))
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    // --- Kontakt Havuzu ---
+                    Text(
+                        text = "Kontakt Havuzu (${contacts.size})",
+                        color = pal.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Mesajlar yalnız bu siyahıdakı insanlara və qruplara göndərilir. WhatsApp üçün nömrə (məs. 994501234567), Telegram üçün @username yaz.",
+                        color = pal.textSecondary,
+                        fontSize = 11.sp,
+                    )
+
+                    contacts.forEach { c ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(pal.surface)
+                                .border(1.dp, pal.border, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${c.name}${if (c.isGroup) " (Qrup)" else ""}",
+                                    color = pal.textPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Text(
+                                    text = "${c.app.label}${if (c.target.isNotBlank()) " • ${c.target}" else " • bildirişdən cavab"}",
+                                    color = pal.textSecondary,
+                                    fontSize = 10.sp,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteContact(c.id) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Sil",
+                                    tint = pal.textSecondary,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = cName,
+                            onValueChange = { cName = it },
+                            singleLine = true,
+                            label = { Text("Ad", fontSize = 11.sp) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = pal.accent,
+                                unfocusedBorderColor = pal.border,
+                                focusedTextColor = pal.textPrimary,
+                                unfocusedTextColor = pal.textPrimary,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = cAliases,
+                            onValueChange = { cAliases = it },
+                            singleLine = true,
+                            label = { Text("Alias (ixtiyari)", fontSize = 11.sp) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = pal.accent,
+                                unfocusedBorderColor = pal.border,
+                                focusedTextColor = pal.textPrimary,
+                                unfocusedTextColor = pal.textPrimary,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = cTarget,
+                        onValueChange = { cTarget = it },
+                        singleLine = true,
+                        label = {
+                            Text(
+                                if (cApp == MessageApp.WHATSAPP) "Nömrə (məs. 994501234567)" else "@username",
+                                fontSize = 11.sp,
+                            )
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = pal.accent,
+                            unfocusedBorderColor = pal.border,
+                            focusedTextColor = pal.textPrimary,
+                            unfocusedTextColor = pal.textPrimary,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            MessageApp.entries.forEach { app ->
+                                val selected = cApp == app
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (selected) pal.accent.copy(alpha = 0.2f) else pal.surface)
+                                        .border(1.dp, if (selected) pal.accent else pal.border, RoundedCornerShape(50))
+                                        .clickable { cApp = app }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                ) {
+                                    Text(app.label, color = pal.textPrimary, fontSize = 11.sp)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (cIsGroup) pal.accent.copy(alpha = 0.2f) else pal.surface)
+                                    .border(1.dp, if (cIsGroup) pal.accent else pal.border, RoundedCornerShape(50))
+                                    .clickable { cIsGroup = !cIsGroup }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                Text("Qrup", color = pal.textPrimary, fontSize = 11.sp)
+                            }
+                        }
+                        TextButton(
+                            enabled = cName.isNotBlank(),
+                            onClick = {
+                                onAddContact(
+                                    ShefContact(
+                                        name = cName.trim(),
+                                        aliases = cAliases.trim(),
+                                        app = cApp,
+                                        target = cTarget.trim(),
+                                        isGroup = cIsGroup,
+                                    )
+                                )
+                                cName = ""
+                                cAliases = ""
+                                cTarget = ""
+                                cIsGroup = false
+                            },
+                        ) {
+                            Text("Əlavə et", color = pal.accent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    HorizontalDivider(color = pal.border)
+
+                    // --- Gemini API Key ---
                     Text(
                         text = "Gemini Flash API Açarı (ixtiyari)",
                         color = pal.textPrimary,
@@ -249,6 +421,9 @@ fun ShefSheet(
                         }
                     }
 
+                    HorizontalDivider(color = pal.border)
+
+                    // --- Earbuds Volume Limiter ---
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -322,7 +497,7 @@ fun ShefSheet(
                 Spacer(Modifier.height(10.dp))
             }
 
-            // Messages list: flexibly shrinks when keyboard opens so input stays fixed above keyboard
+            // Messages list
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -385,7 +560,6 @@ fun ShefSheet(
                 }
             }
 
-            // Confirmation card for destructive actions
             if (pendingAction != null) {
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -417,7 +591,6 @@ fun ShefSheet(
 
             Spacer(Modifier.height(8.dp))
 
-            // Quick command chips (single dynamic Flashlight toggle, no "Dərs rejimi")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -463,7 +636,6 @@ fun ShefSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            // Fixed input bar right above keyboard
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -546,7 +718,7 @@ private fun ShefMessageDraftCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = draft.recipientName,
+                text = "${draft.recipientName}${if (draft.isGroup) " (Qrup)" else ""}",
                 color = pal.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -566,7 +738,6 @@ private fun ShefMessageDraftCard(
             }
         }
 
-        // • A  ° B  ° C radio selector — only the selected variant's text is shown below
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -619,7 +790,6 @@ private fun ShefMessageDraftCard(
             }
         }
 
-        // Inline 2-button footer (NO extra follow-up prompt)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

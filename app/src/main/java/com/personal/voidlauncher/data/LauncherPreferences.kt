@@ -10,6 +10,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.personal.voidlauncher.config.CustomIconConfig
+import com.personal.voidlauncher.shef.ShefContact
+import com.personal.voidlauncher.shef.ShefContactCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -34,6 +36,7 @@ class LauncherPreferences(private val context: Context) {
         val SHEF_EARBUDS_NAME = stringPreferencesKey("shef_earbuds_name")
         val SHEF_EARBUDS_MAX_PCT = intPreferencesKey("shef_earbuds_max_pct")
         val SHEF_EARBUDS_LIMIT_ENABLED = booleanPreferencesKey("shef_earbuds_limit_enabled")
+        val SHEF_CONTACTS_JSON = stringPreferencesKey("shef_contacts_json")
     }
 
     val stealthMusicEnabled: Flow<Boolean> = context.dataStore.data
@@ -77,6 +80,9 @@ class LauncherPreferences(private val context: Context) {
 
     val shefEarbudsLimitEnabled: Flow<Boolean> = context.dataStore.data
         .map { it[Keys.SHEF_EARBUDS_LIMIT_ENABLED] ?: false }
+
+    val shefContacts: Flow<List<ShefContact>> = context.dataStore.data
+        .map { ShefContactCodec.decode(it[Keys.SHEF_CONTACTS_JSON]) }
 
     val pinnedPackages: Flow<List<String>> = context.dataStore.data
         .map { prefs ->
@@ -138,6 +144,10 @@ class LauncherPreferences(private val context: Context) {
             it[Keys.SHEF_EARBUDS_NAME] = nameSubstring.trim()
             it[Keys.SHEF_EARBUDS_MAX_PCT] = maxPercent.coerceIn(5, 100)
         }
+    }
+
+    suspend fun saveShefContacts(contacts: List<ShefContact>) {
+        context.dataStore.edit { it[Keys.SHEF_CONTACTS_JSON] = ShefContactCodec.encode(contacts) }
     }
 
     suspend fun togglePinnedPackage(packageName: String) {
