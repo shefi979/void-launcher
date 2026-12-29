@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.FormatBold
 import androidx.compose.material.icons.outlined.FormatItalic
 import androidx.compose.material.icons.outlined.FormatUnderlined
@@ -62,14 +63,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.personal.voidlauncher.config.CustomIconConfig
 import com.personal.voidlauncher.data.DrawingStroke
 import com.personal.voidlauncher.data.Note
@@ -89,6 +94,7 @@ fun NoteEditorScreen(
     onMoveToTrash: (Note) -> Unit,
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     var title by remember { mutableStateOf(initialNote.title) }
     var isPinned by remember { mutableStateOf(initialNote.isPinned) }
     var selectedTags by remember { mutableStateOf(initialNote.tags.toSet()) }
@@ -109,7 +115,15 @@ fun NoteEditorScreen(
     var clockOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var clockDragOffset by remember { mutableStateOf(Offset.Zero) }
     val sectionBounds = remember { mutableStateMapOf<String, Rect>() }
+    val itemBounds = remember { mutableStateMapOf<String, Rect>() }
     var hoveredSectionId by remember { mutableStateOf<String?>(null) }
+
+    // Section & subtask drag-to-reorder state
+    var draggingSectionId by remember { mutableStateOf<String?>(null) }
+    var draggingSectionOffsetY by remember { mutableStateOf(0f) }
+    var draggingItemSectionId by remember { mutableStateOf<String?>(null) }
+    var draggingItemId by remember { mutableStateOf<String?>(null) }
+    var draggingItemOffsetY by remember { mutableStateOf(0f) }
 
     var showAddSectionDialog by remember { mutableStateOf(false) }
     var newSectionName by remember { mutableStateOf("") }
@@ -284,17 +298,27 @@ fun NoteEditorScreen(
                 ) {
                     sections.forEach { section ->
                         val isDropTarget = isDraggingClock && hoveredSectionId == section.id
+                        val isDraggingThisSection = draggingSectionId == section.id
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .zIndex(if (isDraggingThisSection) 2f else if (draggingItemSectionId == section.id) 1f else 0f)
+                                .graphicsLayer {
+                                    if (isDraggingThisSection) {
+                                        translationY = draggingSectionOffsetY
+                                        scaleX = 1.015f
+                                        scaleY = 1.015f
+                                        alpha = 0.96f
+                                    }
+                                }
                                 .onGloballyPositioned { coords ->
                                     sectionBounds[section.id] = coords.boundsInRoot()
                                 }
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (isDropTarget) VoidColors.CardElevated else VoidColors.Card)
+                                .background(if (isDropTarget || isDraggingThisSection) VoidColors.CardElevated else VoidColors.Card)
                                 .border(
-                                    width = if (isDropTarget) 1.5.dp else 0.75.dp,
-                                    color = if (isDropTarget) VoidColors.StealthActive else VoidColors.Border,
+                                    width = if (isDropTarget || isDraggingThisSection) 1.5.dp else 0.75.dp,
+                                    color = if (isDropTarget || isDraggingThisSection) VoidColors.StealthActive else VoidColors.Border,
                                     shape = RoundedCornerShape(16.dp),
                                 )
                                 .padding(12.dp),
@@ -304,31 +328,80 @@ fun NoteEditorScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = section.title,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        color = when {
-                                            holdingDeleteSectionId == section.id -> VoidColors.Danger
-                                            section.title.equals("Today", true) -> VoidColors.TextPrimary
-                                            else -> VoidColors.TextSecondary
-                                        },
-                                        fontWeight = FontWeight.SemiBold,
-                                    ),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .pointerInput(section.id) {
-                                            detectTapGestures(
-                                                onPress = {
-                                                    holdingDeleteSectionId = section.id
-                                                    tryAwaitRelease()
-                                                    if (holdingDeleteSectionId == section.id) {
-                                                        holdingDeleteSectionId = null
-                                                    }
-                                                },
-                                            )
-                                        }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DragIndicator,
+                                        contentDescription = "Reorder section",
+                                        tint = VoidColors.TextMuted.copy(alpha = 0.65f),
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .pointerInput(section.id) {
+                                                detectDragGestures(
+                                                    onDragStart = {
+                                                        draggingSectionId = section.id
+                                                        draggingSectionOffsetY = 0f
+                                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    },
+                                                    onDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        draggingSectionOffsetY += dragAmount.y
+                                                        val currentIdx = sections.indexOfFirst { it.id == section.id }
+                                                        val currentRect = sectionBounds[section.id] ?: return@detectDragGestures
+                                                        val draggedCenterY = currentRect.center.y + draggingSectionOffsetY
+                                                        val targetIdx = sections.indexOfFirst { other ->
+                                                            if (other.id == section.id) return@indexOfFirst false
+                                                            val r = sectionBounds[other.id] ?: return@indexOfFirst false
+                                                            draggedCenterY in r.top..r.bottom
+                                                        }
+                                                        if (currentIdx != -1 && targetIdx != -1 && targetIdx != currentIdx) {
+                                                            val targetRect = sectionBounds[sections[targetIdx].id]
+                                                            val mutable = sections.toMutableList()
+                                                            val moved = mutable.removeAt(currentIdx)
+                                                            mutable.add(targetIdx, moved)
+                                                            sections = mutable
+                                                            if (targetRect != null) {
+                                                                draggingSectionOffsetY += (currentRect.top - targetRect.top)
+                                                            }
+                                                        }
+                                                    },
+                                                    onDragEnd = {
+                                                        draggingSectionId = null
+                                                        draggingSectionOffsetY = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        draggingSectionId = null
+                                                        draggingSectionOffsetY = 0f
+                                                    },
+                                                )
+                                            },
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = section.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            color = when {
+                                                holdingDeleteSectionId == section.id -> VoidColors.Danger
+                                                section.title.equals("Today", true) -> VoidColors.TextPrimary
+                                                else -> VoidColors.TextSecondary
+                                            },
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .pointerInput(section.id) {
+                                                detectTapGestures(
+                                                    onPress = {
+                                                        holdingDeleteSectionId = section.id
+                                                        tryAwaitRelease()
+                                                        if (holdingDeleteSectionId == section.id) {
+                                                            holdingDeleteSectionId = null
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    )
+                                }
                                 if (isDropTarget) {
                                     Text(
                                         text = "Drop Clock here",
@@ -372,9 +445,71 @@ fun NoteEditorScreen(
                             Spacer(Modifier.height(6.dp))
 
                             section.items.forEach { item ->
+                                val isDraggingThisItem = draggingItemSectionId == section.id && draggingItemId == item.id
+                                val itemDragHandleMod = Modifier.pointerInput(section.id, item.id) {
+                                    detectDragGestures(
+                                        onDragStart = {
+                                            draggingItemSectionId = section.id
+                                            draggingItemId = item.id
+                                            draggingItemOffsetY = 0f
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            draggingItemOffsetY += dragAmount.y
+                                            val currentSec = sections.firstOrNull { it.id == section.id } ?: return@detectDragGestures
+                                            val currentIdx = currentSec.items.indexOfFirst { it.id == item.id }
+                                            val currentRect = itemBounds[item.id] ?: return@detectDragGestures
+                                            val draggedCenterY = currentRect.center.y + draggingItemOffsetY
+                                            val targetIdx = currentSec.items.indexOfFirst { other ->
+                                                if (other.id == item.id) return@indexOfFirst false
+                                                val r = itemBounds[other.id] ?: return@indexOfFirst false
+                                                draggedCenterY in r.top..r.bottom
+                                            }
+                                            if (currentIdx != -1 && targetIdx != -1 && targetIdx != currentIdx) {
+                                                val targetRect = itemBounds[currentSec.items[targetIdx].id]
+                                                val mutableItems = currentSec.items.toMutableList()
+                                                val moved = mutableItems.removeAt(currentIdx)
+                                                mutableItems.add(targetIdx, moved)
+                                                sections = sections.map { s ->
+                                                    if (s.id == section.id) s.copy(items = mutableItems) else s
+                                                }
+                                                if (targetRect != null) {
+                                                    draggingItemOffsetY += (currentRect.top - targetRect.top)
+                                                }
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            draggingItemSectionId = null
+                                            draggingItemId = null
+                                            draggingItemOffsetY = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggingItemSectionId = null
+                                            draggingItemId = null
+                                            draggingItemOffsetY = 0f
+                                        },
+                                    )
+                                }
+                                val itemRowMod = Modifier
+                                    .zIndex(if (isDraggingThisItem) 2f else 0f)
+                                    .graphicsLayer {
+                                        if (isDraggingThisItem) {
+                                            translationY = draggingItemOffsetY
+                                            scaleX = 1.015f
+                                            scaleY = 1.015f
+                                            alpha = 0.96f
+                                        }
+                                    }
+                                    .onGloballyPositioned { coords ->
+                                        itemBounds[item.id] = coords.boundsInRoot()
+                                    }
+
                                 if (item.type == NoteItemType.TIME) {
                                     TimeBlockRow(
                                         item = item,
+                                        dragHandleModifier = itemDragHandleMod,
+                                        rowModifier = itemRowMod,
                                         onClickModify = { editingTimeTarget = section.id to item },
                                         onDelete = { removeItem(section.id, item.id) },
                                         onUpdateElapsed = { ms ->
@@ -385,6 +520,8 @@ fun NoteEditorScreen(
                                     TaskRow(
                                         item = item,
                                         isFocused = activeItemId == item.id,
+                                        dragHandleModifier = itemDragHandleMod,
+                                        rowModifier = itemRowMod,
                                         onFocus = {
                                             activeSectionId = section.id
                                             activeItemId = item.id

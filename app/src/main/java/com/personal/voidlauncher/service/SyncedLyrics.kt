@@ -144,8 +144,12 @@ object LrcLibFetcher {
 
     fun cleanQuery(rawTitle: String): String {
         return rawTitle
+            .replace(Regex("""\.(mp3|m4a|wav|flac|ogg|aac)$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^\s*\d{1,3}\s*[-._)]\s*"""), "")
             .replace(Regex("""\[[^\]]*]"""), " ")
-            .replace(Regex("""\([^\)]*(official|video|audio|lyrics|lyric|hd|4k|mv|remaster|visualizer|clip)[^\)]*\)""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\([^\)]*(official|video|audio|lyrics|lyric|hd|4k|mv|remaster|visualizer|clip|remix|live|bass|slowed)[^\)]*\)""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\b(www\.\S+|\S+\.(com|net|org|az|ru|tr))\b""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\b(feat\.?|ft\.?)\s+.*$""", RegexOption.IGNORE_CASE), " ")
             .replace('_', ' ')
             .replace(Regex("""\s*-\s*"""), " ")
             .replace(Regex("""\s+"""), " ")

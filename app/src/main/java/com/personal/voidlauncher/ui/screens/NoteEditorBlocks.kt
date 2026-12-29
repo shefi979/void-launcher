@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
@@ -68,6 +69,8 @@ import kotlinx.coroutines.delay
 internal fun TaskRow(
     item: NoteItem,
     isFocused: Boolean,
+    dragHandleModifier: Modifier = Modifier,
+    rowModifier: Modifier = Modifier,
     onFocus: () -> Unit,
     onToggleCheck: () -> Unit,
     onTextChange: (String) -> Unit,
@@ -86,7 +89,7 @@ internal fun TaskRow(
     }
 
     Row(
-        modifier = Modifier
+        modifier = rowModifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(
@@ -99,6 +102,14 @@ internal fun TaskRow(
             .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(
+            imageVector = Icons.Outlined.DragIndicator,
+            contentDescription = "Reorder task",
+            tint = VoidColors.TextMuted.copy(alpha = 0.45f),
+            modifier = dragHandleModifier
+                .size(20.dp)
+                .padding(start = 2.dp),
+        )
         Checkbox(
             checked = item.checked,
             onCheckedChange = { onToggleCheck() },
@@ -147,6 +158,8 @@ internal fun TaskRow(
 @Composable
 internal fun TimeBlockRow(
     item: NoteItem,
+    dragHandleModifier: Modifier = Modifier,
+    rowModifier: Modifier = Modifier,
     onClickModify: () -> Unit,
     onDelete: () -> Unit,
     onUpdateElapsed: (Long) -> Unit,
@@ -191,16 +204,23 @@ internal fun TimeBlockRow(
     }
 
     Row(
-        modifier = Modifier
+        modifier = rowModifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(VoidColors.Surface)
             .border(0.75.dp, VoidColors.Accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
             .clickable { onClickModify() }
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 8.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(
+            imageVector = Icons.Outlined.DragIndicator,
+            contentDescription = "Reorder block",
+            tint = VoidColors.TextMuted.copy(alpha = 0.45f),
+            modifier = dragHandleModifier.size(20.dp),
+        )
+        Spacer(Modifier.width(4.dp))
         Icon(modeIcon, contentDescription = null, tint = VoidColors.TextPrimary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {

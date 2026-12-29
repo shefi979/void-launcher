@@ -58,9 +58,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -112,6 +114,18 @@ fun ShefSheet(
 
     var input by remember { mutableStateOf("") }
     var showConfig by remember { mutableStateOf(false) }
+
+    // Built-in instant Stopwatch (so tapping "Stopwatch" never opens Timer tab)
+    var showStopwatch by remember { mutableStateOf(false) }
+    var swRunning by remember { mutableStateOf(false) }
+    var swElapsedMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(swRunning) {
+        while (swRunning) {
+            delay(100L)
+            swElapsedMs += 100L
+        }
+    }
 
     var draftKey by remember(apiKey) { mutableStateOf(apiKey) }
     var draftBtName by remember(earbudsName) { mutableStateOf(earbudsName) }
@@ -589,6 +603,54 @@ fun ShefSheet(
                 }
             }
 
+            if (showStopwatch) {
+                val mins = (swElapsedMs / 60_000L)
+                val secs = (swElapsedMs / 1_000L) % 60L
+                val tenths = (swElapsedMs % 1_000L) / 100L
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(pal.cardElevated)
+                        .border(1.dp, pal.accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column {
+                        Text(
+                            text = "Stopwatch",
+                            color = pal.textSecondary,
+                            fontSize = 11.sp,
+                        )
+                        Text(
+                            text = "%02d:%02d.%d".format(mins, secs, tenths),
+                            color = pal.textPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { swRunning = !swRunning }) {
+                            Text(if (swRunning) "Pauza" else "Başlat", color = pal.accent, fontWeight = FontWeight.SemiBold)
+                        }
+                        TextButton(onClick = {
+                            swRunning = false
+                            swElapsedMs = 0L
+                        }) {
+                            Text("Sıfırla", color = pal.textSecondary)
+                        }
+                        IconButton(onClick = {
+                            swRunning = false
+                            showStopwatch = false
+                        }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Bağla", tint = pal.textSecondary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(8.dp))
 
             Row(
@@ -624,9 +686,15 @@ fun ShefSheet(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(pal.cardElevated)
-                            .border(1.dp, pal.border, RoundedCornerShape(50))
-                            .clickable { onSend(chip) }
+                            .background(if (chip == "Stopwatch" && showStopwatch) pal.accent.copy(alpha = 0.22f) else pal.cardElevated)
+                            .border(1.dp, if (chip == "Stopwatch" && showStopwatch) pal.accent else pal.border, RoundedCornerShape(50))
+                            .clickable {
+                                if (chip == "Stopwatch") {
+                                    showStopwatch = true
+                                } else {
+                                    onSend(chip)
+                                }
+                            }
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Text(text = chip, color = pal.textPrimary, fontSize = 12.sp)
