@@ -37,6 +37,14 @@ jobs:
             echo "No GOOGLE_SERVICES_JSON secret found; building in offline local-notes mode."
           fi
 
+      - name: Cache debug keystore (keeps APK updates installable without secrets)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: voidlauncher-debug-keystore-v1
+          restore-keys: |
+            voidlauncher-debug-keystore-
+
       - name: Restore release keystore from GitHub Secret (optional)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
