@@ -28,8 +28,8 @@ android {
         applicationId = "com.personal.voidlauncher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "4.9.2"
+        versionCode = 25
+        versionName = "5.0.0"
 
         vectorDrawables {
             useSupportLibrary = true

@@ -19,10 +19,25 @@ sealed interface ShefAction {
     data class UninstallApp(val query: String, val confirmRequired: Boolean = true) : ShefAction
     data class OpenSettings(val target: SettingsTarget) : ShefAction
     data class SetVolumePercent(val percent: Int) : ShefAction
+    data class AdjustVolume(val deltaPercent: Int, val mute: Boolean = false) : ShefAction
     data class SetFlashlight(val enabled: Boolean) : ShefAction
     data class SetTimer(val seconds: Int, val label: String = "Shef") : ShefAction
     data class SetAlarm(val hour: Int, val minute: Int, val label: String = "Shef Alarm") : ShefAction
     data object OpenStopwatch : ShefAction
+
+    // Oflayn yerli musiqi nəzarəti (StealthAudioService — MediaSession yoxdur)
+    data class MusicControl(
+        val command: MusicAction,
+        val query: String = "",
+        val seconds: Int = 10,
+    ) : ShefAction
+
+    // Oflayn cihaz statusu (0 əlavə icazə)
+    data class DeviceStatus(val target: DeviceStatusTarget) : ShefAction
+
+    // Oflayn kalkulyator / kömək
+    data class QuickCalc(val expression: String, val result: String) : ShefAction
+    data object ShowOfflineHelp : ShefAction
 
     // Ağıllı Mesaj (yalnız WhatsApp / Telegram — SMS yoxdur, AccessibilityService yoxdur)
     data class DraftMessage(
@@ -38,6 +53,7 @@ sealed interface ShefAction {
     data class NoteDelete(val query: String, val confirmRequired: Boolean = true) : ShefAction
     data class NoteAddSection(val sectionTitle: String) : ShefAction
     data class NoteDeleteSection(val sectionTitle: String, val confirmRequired: Boolean = true) : ShefAction
+    data object NoteListToday : ShefAction
 
     // Yalnız AI-lər üçün (tətbiqi açmadan API ilə)
     data class AskAiBackground(val prompt: String, val includeScreenText: Boolean = false) : ShefAction
@@ -47,6 +63,26 @@ sealed interface ShefAction {
 
     data class ReadScreenSummary(val question: String) : ShefAction
     data class Reply(val message: String) : ShefAction
+}
+
+enum class MusicAction {
+    PLAY_PAUSE,
+    PLAY,
+    PAUSE,
+    STOP,
+    NEXT,
+    PREVIOUS,
+    SHUFFLE_ON,
+    SHUFFLE_OFF,
+    PLAY_FAVORITES,
+    PLAY_QUERY,
+    SEEK_FORWARD,
+    SEEK_BACK,
+    NOW_PLAYING,
+}
+
+enum class DeviceStatusTarget {
+    ALL, BATTERY, TIME, STORAGE, VOLUME, BLUETOOTH
 }
 
 enum class SettingsTarget {

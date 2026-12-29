@@ -2,7 +2,7 @@
 
 I built **VoidLauncher** for my own phone because I wanted a calmer home screen without clutter, lock-screen media cards, or bloated menus. It combines a 3-page Android launcher (Notes, Home, Notifications) with a local audio player that supports synced lyrics and **Shef**, a lightweight hybrid assistant for quick phone actions. Built with **Kotlin**, **Jetpack Compose**, and **Material 3** — **Gemini ilə hazırlanıb**.
 
-**Version:** `v4.9.0` (`versionCode = 22`) · **Package:** `com.personal.voidlauncher` · **SDK:** `minSdk 26` / `targetSdk 35` / `compileSdk 35`
+**Version:** `v5.0.0` (`versionCode = 25`) · **Package:** `com.personal.voidlauncher` · **SDK:** `minSdk 26` / `targetSdk 35` / `compileSdk 35`
 
 ## Screenshots
 
@@ -18,7 +18,7 @@ I built **VoidLauncher** for my own phone because I wanted a calmer home screen 
 - **Home (Center):** Wallpaper-backed home screen with pinned apps, 2×2 app folders, 12 themes, and a full-screen App Drawer with A–Z edge scrubber and initials search.
 - **Void Notes (Swipe Left):** Daily sheets (`Today` / `Tomorrow` / `To Do` + custom sections), long-press drag-to-reorder, formatting bar, drawing overlay, alarm/timer/stopwatch blocks, 30-day Trash, and offline-first storage (optional Firebase Firestore sync).
 - **Notifications & Audio (Swipe Right):** Notification mirror (optional — everything else works without Notification Access) plus a local audio player that skips lock-screen media cards and auto-fetches synced LRC lyrics via LRCLIB with tap-to-seek.
-- **Shef (Floating Pill):** Offline-first Azerbaijani/English commands (apps, flashlight, volume, timers, notes, WhatsApp/Telegram Contact Pool drafts) with optional **Gemini API** (`gemini-3.5-flash-lite`) fallback for natural-language planning.
+- **Shef (Floating Pill):** Offline-first Azerbaijani/English commands (local music playback & favorites, device status, calculator, apps, flashlight, relative/exact volume, timers, built-in stopwatch, notes overview/edit, WhatsApp/Telegram Contact Pool drafts) with optional **Gemini API** (`gemini-3.5-flash-lite`) fallback for natural-language planning.
 
 ## Privacy
 

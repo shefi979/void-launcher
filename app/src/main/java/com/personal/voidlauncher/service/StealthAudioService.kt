@@ -83,10 +83,12 @@ class StealthAudioService : Service() {
         private const val ACTION_SEEK_BY = "action_seek_by"
         private const val ACTION_SEEK_TO = "action_seek_to"
         private const val ACTION_TOGGLE_SHUFFLE = "action_toggle_shuffle"
+        private const val ACTION_SET_SHUFFLE = "action_set_shuffle"
         private const val ACTION_STOP = "action_stop"
 
         private const val EXTRA_URI = "extra_uri"
         private const val EXTRA_MS = "extra_ms"
+        private const val EXTRA_BOOL = "extra_bool"
 
         private val EXCLUDED_FOLDER_KEYWORDS = listOf(
             "audiobook", "audio book", "books", "listening", "podcast",
@@ -274,7 +276,55 @@ class StealthAudioService : Service() {
             putExtra(EXTRA_MS, positionMs)
         }
         fun toggleShuffle(context: Context) = send(context, ACTION_TOGGLE_SHUFFLE)
+        fun setShuffle(context: Context, enabled: Boolean) = send(context, ACTION_SET_SHUFFLE) {
+            putExtra(EXTRA_BOOL, enabled)
+        }
         fun stopPlayback(context: Context) = send(context, ACTION_STOP)
+
+        fun ensureLibraryLoaded(context: Context): List<LocalAudioTrack> {
+            loadPrefs(context)
+            if (_state.value.tracks.isEmpty()) {
+                scanDeviceAudio(context)
+            }
+            return _state.value.tracks
+        }
+
+        fun playFavorites(context: Context): Int {
+            ensureLibraryLoaded(context)
+            val current = _state.value
+            val favTracks = current.tracks.filter {
+                val key = it.uri.toString()
+                key !in current.hiddenUris && key in current.favorites
+            }
+            if (favTracks.isEmpty()) return 0
+            _state.value = current.copy(onlyFavorites = true)
+            val currentUri = current.tracks.getOrNull(current.currentIndex)?.uri?.toString()
+            val pick = if (currentUri != null && currentUri in current.favorites) {
+                favTracks.firstOrNull { it.uri.toString() == currentUri } ?: favTracks.first()
+            } else {
+                if (current.shuffle && favTracks.size > 1) favTracks.random() else favTracks.first()
+            }
+            playTrack(context, pick)
+            return favTracks.size
+        }
+
+        fun playTrackByQuery(context: Context, query: String): LocalAudioTrack? {
+            ensureLibraryLoaded(context)
+            val current = _state.value
+            val pool = current.tracks.filter { it.uri.toString() !in current.hiddenUris }
+            if (pool.isEmpty()) return null
+            val match = com.personal.voidlauncher.shef.ShefFuzzyMatcher.bestMatch(
+                query = query,
+                items = pool,
+                threshold = 0.45,
+                label = { it.title },
+            ) ?: return null
+            if (current.onlyFavorites && match.uri.toString() !in current.favorites) {
+                _state.value = current.copy(onlyFavorites = false)
+            }
+            playTrack(context, match)
+            return match
+        }
 
         private fun send(context: Context, action: String, block: Intent.() -> Unit = {}) {
             val intent = Intent(context, StealthAudioService::class.java).apply {
@@ -349,6 +399,10 @@ class StealthAudioService : Service() {
             }
             ACTION_TOGGLE_SHUFFLE -> {
                 _state.value = _state.value.copy(shuffle = !_state.value.shuffle)
+            }
+            ACTION_SET_SHUFFLE -> {
+                val enabled = intent.getBooleanExtra(EXTRA_BOOL, false)
+                _state.value = _state.value.copy(shuffle = enabled)
             }
             ACTION_STOP -> {
                 releasePlayer()

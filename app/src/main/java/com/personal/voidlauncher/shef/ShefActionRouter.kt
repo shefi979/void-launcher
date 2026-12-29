@@ -2,13 +2,21 @@ package com.personal.voidlauncher.shef
 
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.net.Uri
+import android.os.BatteryManager
+import android.os.Environment
+import android.os.StatFs
 import android.provider.AlarmClock
 import android.provider.Settings
+import com.personal.voidlauncher.service.StealthAudioService
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 class ShefActionRouter(
@@ -32,16 +40,22 @@ class ShefActionRouter(
         is ShefAction.UninstallApp -> uninstallApp(action.query, confirmed || !action.confirmRequired)
         is ShefAction.OpenSettings -> openSettings(action.target)
         is ShefAction.SetVolumePercent -> setVolume(action.percent)
+        is ShefAction.AdjustVolume -> adjustVolume(action.deltaPercent, action.mute)
         is ShefAction.SetFlashlight -> setFlashlight(action.enabled)
         is ShefAction.SetTimer -> setTimer(action.seconds, action.label)
         is ShefAction.SetAlarm -> setAlarm(action.hour, action.minute, action.label)
         is ShefAction.OpenStopwatch -> openStopwatch()
+        is ShefAction.MusicControl -> handleMusic(action)
+        is ShefAction.DeviceStatus -> deviceStatus(action.target)
+        is ShefAction.QuickCalc -> ShefResult(true, "${action.expression} = ${action.result}")
+        is ShefAction.ShowOfflineHelp -> offlineHelp()
         is ShefAction.DraftMessage -> buildMessageDraft(action)
         is ShefAction.NoteAdd -> notesController.addTask(action.text, action.sectionTitle)
         is ShefAction.NoteCheck -> notesController.setCheckedByQuery(action.query, action.checked)
         is ShefAction.NoteDelete -> notesController.deleteByQuery(action.query, confirmed || !action.confirmRequired)
         is ShefAction.NoteAddSection -> notesController.addSection(action.sectionTitle)
         is ShefAction.NoteDeleteSection -> notesController.deleteSectionByQuery(action.sectionTitle, confirmed || !action.confirmRequired)
+        is ShefAction.NoteListToday -> notesController.listTodaySummary()
         is ShefAction.AskAiBackground -> {
             val screen = if (action.includeScreenText) ShefStepRunner.lastScreenText else null
             ShefResult(true, aiBrain.askBackground(action.prompt, screen))
@@ -54,6 +68,174 @@ class ShefActionRouter(
         }
         is ShefAction.Reply -> ShefResult(true, action.message)
     }
+
+    private fun handleMusic(action: ShefAction.MusicControl): ShefResult {
+        val state = StealthAudioService.state.value
+        return when (action.command) {
+            MusicAction.PLAY_FAVORITES -> {
+                val count = StealthAudioService.playFavorites(context)
+                if (count == 0) {
+                    ShefResult(false, "Favori mahnı tapılmadı. Audio pleyerdə mahnıya ürək işarəsi qoy.")
+                } else {
+                    ShefResult(true, "Favori mahnılar oxunur ($count mahnı).")
+                }
+            }
+            MusicAction.PLAY_QUERY -> {
+                val match = StealthAudioService.playTrackByQuery(context, action.query)
+                if (match == null) {
+                    ShefResult(false, "\"${action.query}\" adlı yerli mahnı tapılmadı.")
+                } else {
+                    ShefResult(true, "Oxunur: ${match.title}")
+                }
+            }
+            MusicAction.PLAY -> {
+                if (state.tracks.isEmpty()) StealthAudioService.ensureLibraryLoaded(context)
+                if (StealthAudioService.state.value.tracks.isEmpty()) {
+                    ShefResult(false, "Yerli mahnı tapılmadı.")
+                } else if (state.isPlaying) {
+                    ShefResult(true, "Artıq oxunur.")
+                } else {
+                    StealthAudioService.togglePlayPause(context)
+                    val title = StealthAudioService.state.value.tracks.getOrNull(
+                        StealthAudioService.state.value.currentIndex
+                    )?.title
+                    ShefResult(true, if (title != null) "Oxunur: $title" else "Musiqi başladı.")
+                }
+            }
+            MusicAction.PAUSE -> {
+                if (!state.isPlaying) {
+                    ShefResult(true, "Musiqi artıq dayandırılıb.")
+                } else {
+                    StealthAudioService.togglePlayPause(context)
+                    ShefResult(true, "Musiqi pauzaya qoyuldu.")
+                }
+            }
+            MusicAction.PLAY_PAUSE -> {
+                StealthAudioService.togglePlayPause(context)
+                ShefResult(true, if (state.isPlaying) "Musiqi pauzaya qoyuldu." else "Musiqi davam edir.")
+            }
+            MusicAction.STOP -> {
+                StealthAudioService.stopPlayback(context)
+                ShefResult(true, "Audio pleyer dayandırıldı.")
+            }
+            MusicAction.NEXT -> {
+                if (state.tracks.isEmpty()) StealthAudioService.ensureLibraryLoaded(context)
+                if (StealthAudioService.state.value.tracks.isEmpty()) {
+                    ShefResult(false, "Yerli mahnı tapılmadı.")
+                } else {
+                    StealthAudioService.next(context)
+                    ShefResult(true, "Növbəti mahnıya keçildi.")
+                }
+            }
+            MusicAction.PREVIOUS -> {
+                if (state.tracks.isEmpty()) StealthAudioService.ensureLibraryLoaded(context)
+                if (StealthAudioService.state.value.tracks.isEmpty()) {
+                    ShefResult(false, "Yerli mahnı tapılmadı.")
+                } else {
+                    StealthAudioService.previous(context)
+                    ShefResult(true, "Əvvəlki mahnıya keçildi.")
+                }
+            }
+            MusicAction.SHUFFLE_ON -> {
+                StealthAudioService.setShuffle(context, true)
+                ShefResult(true, "Qarışıq (shuffle) rejimi aktiv edildi.")
+            }
+            MusicAction.SHUFFLE_OFF -> {
+                StealthAudioService.setShuffle(context, false)
+                ShefResult(true, "Qarışıq (shuffle) rejimi bağlandı.")
+            }
+            MusicAction.SEEK_FORWARD -> {
+                StealthAudioService.seekBy(context, action.seconds * 1000L)
+                ShefResult(true, "+${action.seconds} san irəli sarıldı.")
+            }
+            MusicAction.SEEK_BACK -> {
+                StealthAudioService.seekBy(context, -action.seconds * 1000L)
+                ShefResult(true, "-${action.seconds} san geri sarıldı.")
+            }
+            MusicAction.NOW_PLAYING -> {
+                val track = state.tracks.getOrNull(state.currentIndex)
+                if (track == null) {
+                    ShefResult(true, "Hazırda seçili mahnı yoxdur.")
+                } else {
+                    val status = if (state.isPlaying) "Oxunur" else "Pauzada"
+                    val fav = if (track.uri.toString() in state.favorites) " ♥" else ""
+                    ShefResult(true, "$status: ${track.title}$fav")
+                }
+            }
+        }
+    }
+
+    private fun deviceStatus(target: DeviceStatusTarget): ShefResult {
+        return when (target) {
+            DeviceStatusTarget.BATTERY -> ShefResult(true, batteryLine())
+            DeviceStatusTarget.TIME -> ShefResult(true, timeLine())
+            DeviceStatusTarget.STORAGE -> ShefResult(true, storageLine())
+            DeviceStatusTarget.VOLUME -> ShefResult(true, volumeLine())
+            DeviceStatusTarget.BLUETOOTH -> ShefResult(true, bluetoothLine())
+            DeviceStatusTarget.ALL -> {
+                val lines = listOf(
+                    timeLine(),
+                    batteryLine(),
+                    storageLine(),
+                    volumeLine(),
+                    bluetoothLine(),
+                )
+                ShefResult(true, lines.joinToString("\n"))
+            }
+        }
+    }
+
+    private fun batteryLine(): String {
+        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        if (intent == null) return "Batareya: məlumat yoxdur."
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        val pct = if (level >= 0) ((level * 100f) / scale).roundToInt() else -1
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL
+        val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
+        val tempC = if (tempTenths > 0) " • %.1f°C".format(tempTenths / 10f) else ""
+        val stateText = if (charging) "şarj olur" else "batareyada"
+        return if (pct >= 0) "Batareya: $pct% ($stateText)$tempC" else "Batareya: məlumat yoxdur."
+    }
+
+    private fun timeLine(): String {
+        val fmt = SimpleDateFormat("HH:mm • dd.MM.yyyy (EEEE)", Locale("az"))
+        return "Saat: ${fmt.format(Date())}"
+    }
+
+    private fun storageLine(): String = runCatching {
+        val stat = StatFs(Environment.getDataDirectory().path)
+        val freeGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
+        val totalGb = stat.totalBytes / (1024.0 * 1024.0 * 1024.0)
+        "Yaddaş: %.1f GB boş / %.1f GB".format(freeGb, totalGb)
+    }.getOrDefault("Yaddaş: məlumat oxunmadı.")
+
+    private fun volumeLine(): String {
+        val pct = ShefVolumeLimiter.currentMusicPercent(context)
+        return "Media səsi: $pct%"
+    }
+
+    private fun bluetoothLine(): String {
+        val names = ShefVolumeLimiter.connectedBluetoothNames(context)
+        return if (names.isEmpty()) "Bluetooth audio: qoşulu cihaz yoxdur."
+        else "Bluetooth audio: ${names.joinToString()}"
+    }
+
+    private fun offlineHelp(): ShefResult = ShefResult(
+        true,
+        """
+        Oflayn rejim əmrləri (0 ms, internetsiz):
+        • Musiqi: "favori mahnıları oxut", "mahnını dəyiş", "əvvəlki mahnı", "heat waves oxut", "pauza", "shuffle aç", "15 saniyə irəli"
+        • Status: "status", "batareya neçə faizdir", "saat neçədir", "yaddaş", "qulaqcıq"
+        • Kalkulyator: "25 * 4", "20% of 500", "150 / 3"
+        • Səs & cihaz: "səs 40%", "səsi artır", "səsi azalt", "mute", "fənəri yandır/söndür", "ekran", "wifi"
+        • Vaxt: "5 dəqiqəlik taymer", "07:30 alarm", "stopwatch"
+        • Notlar: "bugünkü işlər", "not: SQL təkrar", "sabah: dərs", "SQL bitdi"
+        • Tətbiq: "<ad> aç", "settings apps", "bu tətbiqi sil"
+        """.trimIndent(),
+    )
 
     private suspend fun buildMessageDraft(action: ShefAction.DraftMessage): ShefResult {
         val pool = contactsProvider()
@@ -144,7 +326,12 @@ class ShefActionRouter(
             SettingsTarget.ACCESSIBILITY -> Settings.ACTION_ACCESSIBILITY_SETTINGS
             SettingsTarget.APP_INFO -> Settings.ACTION_APPLICATION_SETTINGS
         }
-        val msg = if (target == SettingsTarget.APP_INFO) "Tətbiqlər bölməsi açıldı." else "Parametrlər açıldı."
+        val msg = when (target) {
+            SettingsTarget.APP_INFO -> "Tətbiqlər bölməsi açıldı."
+            SettingsTarget.DISPLAY -> "Ekran ayarları açıldı."
+            SettingsTarget.SOUND -> "Səs ayarları açıldı."
+            else -> "Parametrlər açıldı."
+        }
         context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return ShefResult(true, msg)
     }
@@ -155,6 +342,22 @@ class ShefActionRouter(
         val step = (max * (percent.coerceIn(0, 100) / 100f)).roundToInt().coerceIn(0, max)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, AudioManager.FLAG_SHOW_UI)
         return ShefResult(true, "Media səsi $percent% edildi.")
+    }
+
+    private fun adjustVolume(deltaPercent: Int, mute: Boolean): ShefResult {
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (mute) {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
+            return ShefResult(true, "Media səsi bağlandı (0%).")
+        }
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val curPct = ((cur * 100f) / max).roundToInt()
+        val nextPct = (curPct + deltaPercent).coerceIn(0, 100)
+        val nextStep = (max * (nextPct / 100f)).roundToInt().coerceIn(0, max)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, nextStep, AudioManager.FLAG_SHOW_UI)
+        val actualPct = ((nextStep * 100f) / max).roundToInt()
+        return ShefResult(true, "Media səsi: $actualPct%.")
     }
 
     private fun setFlashlight(enabled: Boolean): ShefResult {

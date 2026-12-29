@@ -1,5 +1,7 @@
 package com.personal.voidlauncher.shef
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import kotlin.math.min
 
 object ShefNormalizer {
@@ -79,6 +81,126 @@ object ShefFuzzyMatcher {
 }
 
 /**
+ * Pure-JVM offline calculator (no ScriptEngine, zero dependencies).
+ * Supports +, -, *, /, parentheses, decimals, and simple percentage queries
+ * such as "20% of 500" or "500-un 20%".
+ */
+object ShefOfflineCalculator {
+    private val percentOfRegex = Regex("""(?i)^\s*(\d+(?:[.,]\d+)?)\s*%\s*(?:of|x|\*)?\s*(\d+(?:[.,]\d+)?)\s*\??\s*$""")
+    private val azPercentOfRegex = Regex("""(?i)^\s*(\d+(?:[.,]\d+)?)\s*(?:-?(?:un|in|ün|ın|nin|nın|nün|nun))?\s*(\d+(?:[.,]\d+)?)\s*%\s*(?:i|ı|u|ü|si|sı|necedir|nedir)?\s*\??\s*$""")
+    private val allowedExprRegex = Regex("""^[0-9+\-*/().\s]+$""")
+    private val hasOperatorRegex = Regex("""[+\-*/]""")
+
+    fun evaluate(raw: String): Pair<String, String>? {
+        val trimmed = raw.trim()
+            .removePrefix("hesabla")
+            .removePrefix("calc")
+            .trim()
+            .trimStart(':', '=')
+            .trimEnd('?', '=')
+            .trim()
+        if (trimmed.isEmpty()) return null
+
+        // Percentage patterns: "20% of 500" / "500-un 20%"
+        percentOfRegex.matchEntire(trimmed)?.let { m ->
+            val pct = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            val base = m.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
+            val res = formatNumber(base * (pct / 100.0))
+            return "${formatNumber(pct)}% × ${formatNumber(base)}" to res
+        }
+        azPercentOfRegex.matchEntire(trimmed)?.let { m ->
+            val base = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            val pct = m.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
+            val res = formatNumber(base * (pct / 100.0))
+            return "${formatNumber(base)} × ${formatNumber(pct)}%" to res
+        }
+
+        // Standard math expression
+        val expr = trimmed
+            .replace('×', '*')
+            .replace('÷', '/')
+            .replace(',', '.')
+            .replace(Regex("""(\d)\s*[xX]\s*(\d)"""), "$1*$2")
+
+        if (!allowedExprRegex.matches(expr) || !hasOperatorRegex.containsMatchIn(expr)) return null
+        // Avoid treating negative phone/date fragments or single signed numbers as expressions
+        val stripped = expr.replace(" ", "")
+        if (stripped.startsWith("-") && stripped.drop(1).none { it in "+-*/" }) return null
+
+        val value = runCatching { Parser(stripped).parse() }.getOrNull() ?: return null
+        if (value.isNaN() || value.isInfinite()) return null
+        return expr.replace(Regex("""\s+"""), " ") to formatNumber(value)
+    }
+
+    private fun formatNumber(value: Double): String {
+        val bd = BigDecimal.valueOf(value)
+            .setScale(4, RoundingMode.HALF_UP)
+            .stripTrailingZeros()
+        return if (bd.scale() <= 0) bd.toPlainString() else bd.toPlainString()
+    }
+
+    private class Parser(private val s: String) {
+        private var pos = 0
+
+        fun parse(): Double {
+            val v = parseExpr()
+            require(pos == s.length) { "Unexpected token" }
+            return v
+        }
+
+        private fun parseExpr(): Double {
+            var v = parseTerm()
+            while (pos < s.length) {
+                when (s[pos]) {
+                    '+' -> { pos++; v += parseTerm() }
+                    '-' -> { pos++; v -= parseTerm() }
+                    else -> return v
+                }
+            }
+            return v
+        }
+
+        private fun parseTerm(): Double {
+            var v = parseFactor()
+            while (pos < s.length) {
+                when (s[pos]) {
+                    '*' -> { pos++; v *= parseFactor() }
+                    '/' -> {
+                        pos++
+                        val d = parseFactor()
+                        require(d != 0.0) { "Division by zero" }
+                        v /= d
+                    }
+                    else -> return v
+                }
+            }
+            return v
+        }
+
+        private fun parseFactor(): Double {
+            if (pos >= s.length) error("Unexpected end")
+            return when (s[pos]) {
+                '+' -> { pos++; parseFactor() }
+                '-' -> { pos++; -parseFactor() }
+                '(' -> {
+                    pos++
+                    val v = parseExpr()
+                    require(pos < s.length && s[pos] == ')') { "Missing )" }
+                    pos++
+                    v
+                }
+                else -> {
+                    val start = pos
+                    while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
+                    require(pos > start) { "Expected number" }
+                    s.substring(start, pos).toDouble()
+                }
+            }
+        }
+    }
+}
+
+/**
  * İnternetsiz (0 ms) işləyən əsas qaydalar mühərriki.
  * Mürəkkəb cümlələr üçün boş siyahı qaytarır ki, AI Brain işə düşsün.
  */
@@ -87,9 +209,23 @@ object ShefOfflineParser {
         val text = ShefNormalizer.normalize(rawInput)
         if (text.isBlank()) return emptyList()
 
+        // Kömək / offline əmrlər siyahısı
+        if (text in setOf(
+                "komek", "help", "offline", "oflayn", "emrler", "komandalar",
+                "ne ede bilersen", "neler ede bilersen", "what can you do",
+            )
+        ) {
+            return listOf(ShefAction.ShowOfflineHelp)
+        }
+
         // Birbaşa "settings apps" qısayolu (Settings-i əvvəl açmadan)
         if (text in setOf("settings apps", "app settings", "apps settings", "tetbiqler", "settings app", "apps")) {
             return listOf(ShefAction.OpenSettings(SettingsTarget.APP_INFO))
+        }
+
+        // Oflayn kalkulyator: "25 * 4", "20% of 500", "500-un 20%", "hesabla 120/3"
+        ShefOfflineCalculator.evaluate(rawInput)?.let { (expr, result) ->
+            return listOf(ShefAction.QuickCalc(expr, result))
         }
 
         // Fənər
@@ -98,7 +234,7 @@ object ShefOfflineParser {
             return listOf(ShefAction.SetFlashlight(!off))
         }
 
-        // Stopwatch / saniyəölçən
+        // Stopwatch / saniyəölçən (UI-da daxili Stopwatch kartını açır)
         if (
             text.contains("stopwatch") ||
             text.contains("saniyeolcen") ||
@@ -144,10 +280,47 @@ object ShefOfflineParser {
             }
         }
 
-        // Səs faizi: "ses 40", "volume 35%"
+        // Səs: nisbi artır/azalt/mute və ya dəqiq faiz
+        if (
+            text in setOf("mute", "sessiz", "sesi bagla", "ses bagla", "sesi sondur", "ses sondur") ||
+            text.contains("sesi bagla") || text.contains("sesi sondur")
+        ) {
+            return listOf(ShefAction.AdjustVolume(deltaPercent = 0, mute = true))
+        }
+        if (text.contains("sesi artir") || text.contains("ses artir") || text.contains("volume up")) {
+            return listOf(ShefAction.AdjustVolume(deltaPercent = 10))
+        }
+        if (text.contains("sesi azalt") || text.contains("ses azalt") || text.contains("volume down")) {
+            return listOf(ShefAction.AdjustVolume(deltaPercent = -10))
+        }
+        if (text.contains("ses necedir") || text.contains("ses faizi") || text == "volume") {
+            return listOf(ShefAction.DeviceStatus(DeviceStatusTarget.VOLUME))
+        }
+        if (text.contains("ses ayarlari") || text.contains("sound settings")) {
+            return listOf(ShefAction.OpenSettings(SettingsTarget.SOUND))
+        }
         Regex("""(?:ses|volume|vol)\D{0,6}(\d{1,3})""").find(text)?.let { m ->
             val pct = m.groupValues[1].toInt().coerceIn(0, 100)
             return listOf(ShefAction.SetVolumePercent(pct))
+        }
+
+        // Oflayn musiqi nəzarəti (StealthAudioService)
+        parseMusicCommand(text)?.let { return listOf(it) }
+
+        // Oflayn cihaz statusu (Settings açmaq istəmirsə)
+        parseDeviceStatus(text)?.let { return listOf(it) }
+
+        // Bugünkü işlər / tapşırıq siyahısı
+        if (
+            text in setOf(
+                "bugunku isler", "bugunki isler", "tapsiriqlar", "tapsiriqlarim",
+                "ne qalib", "ne qalib?", "islerim", "is siyahisi", "today tasks", "tasks",
+                "bugun ne var", "bugun ne var?",
+            ) ||
+            text.contains("bugunku isler") ||
+            text.contains("tapsiriqlarim")
+        ) {
+            return listOf(ShefAction.NoteListToday)
         }
 
         // Ağıllı Mesaj (yalnız WhatsApp / Telegram — SMS yoxdur)
@@ -198,6 +371,20 @@ object ShefOfflineParser {
             return listOf(ShefAction.UninstallApp(m.groupValues[1].trim()))
         }
 
+        // Parametrlər (LaunchApp-dan əvvəl ki, "batareya ayarlarını aç" / "wifi aç" tətbiq axtarışına düşməsin)
+        when {
+            text.contains("wifi") || text.contains("wi fi") ->
+                return listOf(ShefAction.OpenSettings(SettingsTarget.WIFI))
+            text.contains("bluetooth") || text.contains("blutuz") ->
+                return listOf(ShefAction.OpenSettings(SettingsTarget.BLUETOOTH))
+            text.contains("batareya") || text.contains("battery") ->
+                return listOf(ShefAction.OpenSettings(SettingsTarget.BATTERY))
+            text.contains("ekran") || text.contains("parlaqliq") || text.contains("display") || text.contains("brightness") ->
+                return listOf(ShefAction.OpenSettings(SettingsTarget.DISPLAY))
+            text.contains("accessibility") || text.contains("elcatanliq") ->
+                return listOf(ShefAction.OpenSettings(SettingsTarget.ACCESSIBILITY))
+        }
+
         // Tətbiq aç
         Regex("""^(?:open|ac)\s+(.+)$""").find(text)?.let { m ->
             return listOf(ShefAction.LaunchApp(m.groupValues[1].trim()))
@@ -206,23 +393,145 @@ object ShefOfflineParser {
             return listOf(ShefAction.LaunchApp(m.groupValues[1].trim()))
         }
 
-        // Parametrlər
-        when {
-            text.contains("wifi") || text.contains("wi fi") ->
-                return listOf(ShefAction.OpenSettings(SettingsTarget.WIFI))
-            text.contains("bluetooth") || text.contains("blutuz") ->
-                return listOf(ShefAction.OpenSettings(SettingsTarget.BLUETOOTH))
-            text.contains("batareya") || text.contains("battery") ->
-                return listOf(ShefAction.OpenSettings(SettingsTarget.BATTERY))
-            text.contains("accessibility") || text.contains("elcatanliq") ->
-                return listOf(ShefAction.OpenSettings(SettingsTarget.ACCESSIBILITY))
-        }
-
         return emptyList()
     }
 
+    private fun parseMusicCommand(text: String): ShefAction.MusicControl? {
+        // Favori mahnılar
+        if (
+            (text.contains("favori") || text.contains("favorit") || text.contains("sevimli") || text.contains("favorite")) &&
+            (text.contains("mahni") || text.contains("musiqi") || text.contains("oxut") || text.contains("play") ||
+                text.contains("favori") || text.contains("favorit"))
+        ) {
+            if (text.contains("oxut") || text.contains("play") || text.contains("ac") ||
+                text.contains("mahnilar") || text.contains("favoritleri") || text.contains("favorileri")
+            ) {
+                return ShefAction.MusicControl(MusicAction.PLAY_FAVORITES)
+            }
+        }
+
+        // İrəli / geri sarma (seek)
+        Regex("""(\d{1,3})\s*(?:san|saniye|sec)?\s*(?:ireli|qabaga|forward)""").find(text)?.let { m ->
+            return ShefAction.MusicControl(MusicAction.SEEK_FORWARD, seconds = m.groupValues[1].toInt().coerceIn(1, 300))
+        }
+        Regex("""(\d{1,3})\s*(?:san|saniye|sec)?\s*(?:geri|arxaya|rewind|back)""").find(text)?.let { m ->
+            return ShefAction.MusicControl(MusicAction.SEEK_BACK, seconds = m.groupValues[1].toInt().coerceIn(1, 300))
+        }
+        if (text == "ireli cek" || text == "forward") {
+            return ShefAction.MusicControl(MusicAction.SEEK_FORWARD, seconds = 10)
+        }
+        if (text == "geri cek" || text == "rewind") {
+            return ShefAction.MusicControl(MusicAction.SEEK_BACK, seconds = 10)
+        }
+
+        // İndi nə oxuyur
+        if (
+            text in setOf("ne oxuyur", "ne oxuyur?", "hansi mahnidir", "hansi mahnidir?", "now playing", "cari mahni")
+        ) {
+            return ShefAction.MusicControl(MusicAction.NOW_PLAYING)
+        }
+
+        // Shuffle
+        if (text.contains("shuffle") || text.contains("qarisiq")) {
+            val off = text.contains("bagla") || text.contains("sondur") || text.contains("off") || text.contains("dayandir")
+            return ShefAction.MusicControl(if (off) MusicAction.SHUFFLE_OFF else MusicAction.SHUFFLE_ON)
+        }
+
+        // Növbəti / əvvəlki
+        if (
+            text in setOf(
+                "mahnini deyis", "musiqini deyis", "novbeti mahni", "novbeti",
+                "diger mahni", "next song", "next", "skip", "kec", "deyis",
+            )
+        ) {
+            return ShefAction.MusicControl(MusicAction.NEXT)
+        }
+        if (
+            text in setOf(
+                "evvelki mahni", "evvelki", "previous song", "previous", "prev", "geri qayit",
+            )
+        ) {
+            return ShefAction.MusicControl(MusicAction.PREVIOUS)
+        }
+
+        // Dayandır / pauza / oxut / davam et
+        if (text in setOf("stop music", "mahnini tam saxla", "musiqini bagla", "audio bagla")) {
+            return ShefAction.MusicControl(MusicAction.STOP)
+        }
+        if (
+            text in setOf(
+                "pauza", "pause", "mahnini saxla", "musiqini saxla",
+                "mahnini dayandir", "musiqini dayandir", "saxla",
+            )
+        ) {
+            return ShefAction.MusicControl(MusicAction.PAUSE)
+        }
+        if (
+            text in setOf(
+                "play", "resume", "davam et", "mahnini oxut", "musiqini oxut", "mahni oxut", "oxut",
+            )
+        ) {
+            return ShefAction.MusicControl(MusicAction.PLAY)
+        }
+
+        // Konkret mahnı adına görə oxut: "heat waves oxut" / "oxut heat waves" / "play heat waves"
+        Regex("""^(?:oxut|play)\s+(.+)$""").find(text)?.let { m ->
+            val q = m.groupValues[1].trim()
+            if (q.isNotBlank()) return ShefAction.MusicControl(MusicAction.PLAY_QUERY, query = q)
+        }
+        Regex("""^(.+?)\s+(?:oxut|cal|play)$""").find(text)?.let { m ->
+            val q = m.groupValues[1]
+                .replace(Regex("""\b(?:mahnini|mahnisi|mahnisini|musiqini)\b"""), "")
+                .trim()
+            if (q.isNotBlank()) return ShefAction.MusicControl(MusicAction.PLAY_QUERY, query = q)
+        }
+
+        return null
+    }
+
+    private fun parseDeviceStatus(text: String): ShefAction.DeviceStatus? {
+        val asksSettings = text.contains("ayar") || text.contains("settings") || text.contains("ac") || text.contains("open")
+
+        if (text in setOf("status", "veziyyet", "telefon status", "telefon veziyyet", "info", "sistem")) {
+            return ShefAction.DeviceStatus(DeviceStatusTarget.ALL)
+        }
+        if (
+            !asksSettings && (
+                text.contains("batareya") || text.contains("battery") ||
+                    text.contains("sarj") || text.contains("zaryadka")
+                )
+        ) {
+            return ShefAction.DeviceStatus(DeviceStatusTarget.BATTERY)
+        }
+        if (
+            text in setOf(
+                "saat necedir", "saat necedir?", "saat", "tarix", "tarix nedir",
+                "bugun ayin necedir", "bugun ayin necedir?", "time", "date", "vaxt",
+            )
+        ) {
+            return ShefAction.DeviceStatus(DeviceStatusTarget.TIME)
+        }
+        if (
+            !asksSettings && (
+                text.contains("yaddas") || text.contains("storage") ||
+                    text.contains("bos yer") || text.contains("yer ne qeder")
+                )
+        ) {
+            return ShefAction.DeviceStatus(DeviceStatusTarget.STORAGE)
+        }
+        if (
+            !asksSettings && (
+                text.contains("bluetooth status") || text.contains("qulaqciq") ||
+                    text.contains("qosulu bluetooth") || text.contains("airpods")
+                )
+        ) {
+            return ShefAction.DeviceStatus(DeviceStatusTarget.BLUETOOTH)
+        }
+
+        return null
+    }
+
     private fun parseSmartMessage(rawInput: String, normalized: String): ShefAction.DraftMessage? {
-        // Explicit trigger: "yaz", "yazki", "yaz ki", "mesaj yaz", "mesaj at"
         val hasMessageVerb = Regex("""\b(?:yazki|yaz|mesaj at|mesaj yaz)\b""").containsMatchIn(normalized)
         if (!hasMessageVerb) return null
 
@@ -268,7 +577,6 @@ object ShefOfflineParser {
     private fun cleanRecipientDisplay(raw: String): String {
         var r = raw.trim().trimEnd(',', '.', ':', '-')
         val lower = r.lowercase()
-        // Sadə Azərbaycan yönlük halı sonluqlarını təmizləmək: "adəmə" -> "Adəm", "anama" -> "Ana"
         when {
             lower == "anama" -> return "Ana"
             lower == "atama" -> return "Ata"

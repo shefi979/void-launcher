@@ -78,6 +78,7 @@ import com.personal.voidlauncher.shef.MessageTone
 import com.personal.voidlauncher.shef.ShefAction
 import com.personal.voidlauncher.shef.ShefChatMessage
 import com.personal.voidlauncher.shef.ShefContact
+import com.personal.voidlauncher.shef.ShefOfflineParser
 import com.personal.voidlauncher.shef.ShefVolumeLimiter
 import com.personal.voidlauncher.shef.SmartMessageDraft
 import com.personal.voidlauncher.ui.theme.VoidPalette
@@ -147,10 +148,13 @@ fun ShefSheet(
     }
 
     val quickChips = listOf(
+        "Favori mahnılar",
+        "Bugünkü işlər",
+        "Status",
+        "Stopwatch",
         "settings apps",
         "WiFi",
-        "Stopwatch",
-        "Bu tətbiqi sil",
+        "Kömək",
     )
 
     Box(
@@ -523,7 +527,7 @@ fun ShefSheet(
                 if (messages.isEmpty()) {
                     item {
                         Text(
-                            text = "Nümunələr: \"adəmə yaz evdəsən?\", \"5 dəqiqəlik taymer qur\", \"07:30 alarm\", \"settings apps\", \"not: SQL təkrar\"",
+                            text = "Oflayn nümunələr: \"favori mahnıları oxut\", \"mahnını dəyiş\", \"status\", \"20% of 500\", \"bugünkü işlər\", \"5 dəqiqəlik taymer\", \"kömək\"",
                             color = pal.textSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 8.dp),
@@ -716,8 +720,13 @@ fun ShefSheet(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
-                            if (input.isNotBlank() && !isBusy) {
-                                onSend(input)
+                            val trimmed = input.trim()
+                            if (trimmed.isNotEmpty() && !isBusy) {
+                                if (ShefOfflineParser.parse(trimmed).singleOrNull() is ShefAction.OpenStopwatch) {
+                                    showStopwatch = true
+                                } else {
+                                    onSend(trimmed)
+                                }
                                 input = ""
                             }
                         }
@@ -738,7 +747,12 @@ fun ShefSheet(
                         .clip(CircleShape)
                         .background(pal.accent)
                         .clickable(enabled = input.isNotBlank() && !isBusy) {
-                            onSend(input)
+                            val trimmed = input.trim()
+                            if (ShefOfflineParser.parse(trimmed).singleOrNull() is ShefAction.OpenStopwatch) {
+                                showStopwatch = true
+                            } else {
+                                onSend(trimmed)
+                            }
                             input = ""
                         },
                     contentAlignment = Alignment.Center,

@@ -144,4 +144,45 @@ class ShefNotesController(private val notesRepo: NotesRepository) {
         notesRepo.upsertNote(updated)
         return ShefResult(true, "\"${sectionMatch.title}\" bloku silindi.")
     }
+
+    fun listTodaySummary(): ShefResult {
+        val active = notesRepo.allNotes.value.filterNot { it.isTrashed }
+        val targetNote = active.firstOrNull { it.isPinned } ?: active.firstOrNull()
+            ?: return ShefResult(true, "Aktiv not tapılmadı.")
+
+        val todaySection = targetNote.sections.firstOrNull {
+            it.title.equals("Today", ignoreCase = true) || it.title.equals("Bu gün", ignoreCase = true)
+        }
+        val todayTasks = todaySection?.items
+            ?.filter { it.type == NoteItemType.TASK && it.text.isNotBlank() }
+            .orEmpty()
+
+        val sourceLabel: String
+        val tasks: List<NoteItem>
+        if (todayTasks.isNotEmpty()) {
+            sourceLabel = todaySection?.title ?: "Today"
+            tasks = todayTasks
+        } else {
+            sourceLabel = "Bütün tapşırıqlar"
+            tasks = targetNote.sections.flatMap { sec ->
+                sec.items.filter { it.type == NoteItemType.TASK && it.text.isNotBlank() }
+            }
+        }
+
+        if (tasks.isEmpty()) {
+            return ShefResult(true, "Hazırda aktiv tapşırıq yoxdur.")
+        }
+
+        val done = tasks.count { it.checked }
+        val remaining = tasks.size - done
+        val preview = tasks.take(8).joinToString("\n") { item ->
+            val mark = if (item.checked) "✓" else "•"
+            "$mark ${item.text}"
+        }
+        val extra = if (tasks.size > 8) "\n… (+${tasks.size - 8} tapşırıq)" else ""
+        return ShefResult(
+            true,
+            "$sourceLabel ($remaining qalıb / $done bitib):\n$preview$extra",
+        )
+    }
 }
