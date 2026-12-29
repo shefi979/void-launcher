@@ -310,7 +310,9 @@ internal fun TimeBlockModifierSheet(
     var label by remember { mutableStateOf(initialItem.text) }
     var hour by remember { mutableIntStateOf(initialItem.alarmHour) }
     var minute by remember { mutableIntStateOf(initialItem.alarmMinute) }
-    var timerMin by remember { mutableIntStateOf((initialItem.timerSeconds / 60).coerceAtLeast(1)) }
+    var timerMin by remember { mutableIntStateOf((initialItem.timerSeconds / 60).coerceAtLeast(0)) }
+    var timerSec by remember { mutableIntStateOf((initialItem.timerSeconds % 60).coerceIn(0, 59)) }
+    val totalTimerSec = (timerMin * 60 + timerSec).coerceAtLeast(1)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -388,22 +390,44 @@ internal fun TimeBlockModifierSheet(
                             Text(
                                 text = "${m}m",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    color = if (timerMin == m) VoidColors.Background else VoidColors.TextSecondary,
+                                    color = if (timerMin == m && timerSec == 0) VoidColors.Background else VoidColors.TextSecondary,
                                 ),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (timerMin == m) VoidColors.TextPrimary else VoidColors.Card)
-                                    .clickable { timerMin = m }
+                                    .background(if (timerMin == m && timerSec == 0) VoidColors.TextPrimary else VoidColors.Card)
+                                    .clickable {
+                                        timerMin = m
+                                        timerSec = 0
+                                    }
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                             )
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StepperPill(
+                            "Min",
+                            String.format("%02d", timerMin),
+                            onMinus = { timerMin = (timerMin - 1).coerceAtLeast(0) },
+                            onPlus = { timerMin = (timerMin + 1).coerceAtMost(240) },
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        StepperPill(
+                            "Sec",
+                            String.format("%02d", timerSec),
+                            onMinus = { timerSec = (timerSec + 55) % 60 },
+                            onPlus = { timerSec = (timerSec + 5) % 60 },
+                        )
+                    }
                     Button(
-                        onClick = { onTriggerSystemTimer(label, timerMin * 60) },
+                        onClick = { onTriggerSystemTimer(label, totalTimerSec) },
                         colors = ButtonDefaults.buttonColors(containerColor = VoidColors.CardElevated, contentColor = VoidColors.TextPrimary),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Start System Timer (${timerMin}m)")
+                        Text("Start System Timer (${String.format("%02d:%02d", timerMin, timerSec)})")
                     }
                 }
                 TimeBlockMode.STOPWATCH -> {
@@ -422,7 +446,7 @@ internal fun TimeBlockModifierSheet(
                             timeMode = mode,
                             alarmHour = hour,
                             alarmMinute = minute,
-                            timerSeconds = timerMin * 60,
+                            timerSeconds = totalTimerSec,
                         )
                     )
                 },

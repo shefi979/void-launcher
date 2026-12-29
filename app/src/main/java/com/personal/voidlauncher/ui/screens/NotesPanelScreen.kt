@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -106,6 +107,7 @@ fun NotesPanelScreen(
     onSaveReward: (RewardItem) -> Unit,
     onToggleClaimReward: (RewardItem) -> Unit,
     onDeleteReward: (String) -> Unit,
+    onOpenShef: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var currentTab by remember { mutableStateOf(NotesTab.NOTES) }
@@ -201,10 +203,23 @@ fun NotesPanelScreen(
                     Text("Void Notes", style = MaterialTheme.typography.titleLarge)
                     Text(syncStatus.label, style = MaterialTheme.typography.labelMedium)
                 }
-                Text(
-                    text = if (selectedTag == null && localNotes.size > 1) "Hold to reorder" else "",
-                    style = MaterialTheme.typography.labelMedium.copy(color = VoidColors.TextMuted.copy(alpha = 0.7f)),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (selectedTag == null && localNotes.size > 1) "Hold to reorder" else "",
+                        style = MaterialTheme.typography.labelMedium.copy(color = VoidColors.TextMuted.copy(alpha = 0.7f)),
+                    )
+                    IconButton(
+                        onClick = onOpenShef,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Open Shef",
+                            tint = VoidColors.Accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(14.dp))

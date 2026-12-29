@@ -126,6 +126,7 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
                         onSaveReward = viewModel::saveReward,
                         onToggleClaimReward = viewModel::toggleClaimReward,
                         onDeleteReward = viewModel::deleteReward,
+                        onOpenShef = { showShef = true },
                     )
                     1 -> HomeScreen(
                         allApps = allApps,
@@ -154,7 +155,7 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
                 }
             }
 
-            if (!showSettings && !showShef) {
+            if (!showSettings && !showShef && pagerState.currentPage != 0) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)

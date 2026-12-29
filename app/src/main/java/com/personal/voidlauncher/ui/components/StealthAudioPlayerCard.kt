@@ -143,13 +143,15 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
     val isCurrentFav = currentUriStr.isNotEmpty() && currentUriStr in state.favorites
     val displayDurationMs = if (state.durationMs > 0L) state.durationMs else (currentTrack?.durationMs ?: 0L)
 
-    fun fetchLyricsOnline(expandOnSuccess: Boolean = true) {
+    fun fetchLyricsOnline(expandOnSuccess: Boolean = true, customQuery: String? = null) {
         val track = currentTrack ?: return
         if (isFetchingLyrics) return
+        val searchQuery = customQuery?.trim().takeIf { !it.isNullOrBlank() } ?: track.title
+        val cleaned = LrcLibFetcher.cleanQuery(searchQuery)
         isFetchingLyrics = true
-        lyricsStatus = "Searching synced lyrics…"
+        lyricsStatus = "Searching: $cleaned…"
         scope.launch {
-            val res = LrcLibFetcher.fetchBest(track.title, displayDurationMs)
+            val res = LrcLibFetcher.fetchBest(searchQuery, displayDurationMs)
             res.onSuccess { found ->
                 StealthAudioService.saveLyrics(context, currentUriStr, found.lyrics)
                 savedLyrics = found.lyrics
@@ -157,7 +159,7 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
                 if (expandOnSuccess) lyricsExpanded = true
             }.onFailure { err ->
                 lyricsStatus = when (err) {
-                    is NoSuchElementException -> "Not found — tap Edit to paste"
+                    is NoSuchElementException -> "Not found for \"$cleaned\" — tap Edit to search"
                     else -> "Offline or error (${err.message ?: "failed"})"
                 }
             }
@@ -604,6 +606,7 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
 
     if (showLyricsEditor && currentTrack != null) {
         var draft by remember(currentUriStr, savedLyrics) { mutableStateOf(savedLyrics) }
+        var manualQuery by remember(currentUriStr) { mutableStateOf(LrcLibFetcher.cleanQuery(currentTrack.title)) }
         AlertDialog(
             onDismissRequest = { showLyricsEditor = false },
             containerColor = VoidColors.Surface,
@@ -612,16 +615,30 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
             title = { Text(if (showTitles) currentTrack.title else "Lyrics") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = manualQuery,
+                        onValueChange = { manualQuery = it },
+                        singleLine = true,
+                        label = { Text("Song / Artist search", fontSize = 11.sp) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = VoidColors.Accent,
+                            unfocusedBorderColor = VoidColors.Border,
+                            focusedTextColor = VoidColors.TextPrimary,
+                            unfocusedTextColor = VoidColors.TextPrimary,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     TextButton(
-                        enabled = !isFetchingLyrics,
+                        enabled = !isFetchingLyrics && manualQuery.isNotBlank(),
                         onClick = {
                             showLyricsEditor = false
-                            fetchLyricsOnline(expandOnSuccess = true)
+                            fetchLyricsOnline(expandOnSuccess = true, customQuery = manualQuery)
                         },
                     ) {
                         Icon(Icons.Outlined.AutoAwesome, null, tint = VoidColors.Accent, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Auto-find synced lyrics (LRCLIB)", color = VoidColors.Accent)
+                        Text("Search synced lyrics (LRCLIB)", color = VoidColors.Accent)
                     }
                     OutlinedTextField(
                         value = draft,
