@@ -122,6 +122,7 @@ fun LauncherRoot(viewModel: LauncherViewModel) {
                         onDeleteForever = viewModel::deleteForever,
                         onEmptyTrash = viewModel::emptyTrash,
                         onTogglePin = viewModel::togglePinNote,
+                        onReorderNotes = viewModel::saveNotesOrder,
                         onSaveReward = viewModel::saveReward,
                         onToggleClaimReward = viewModel::toggleClaimReward,
                         onDeleteReward = viewModel::deleteReward,

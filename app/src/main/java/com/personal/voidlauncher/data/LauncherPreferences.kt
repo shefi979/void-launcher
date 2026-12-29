@@ -32,6 +32,7 @@ class LauncherPreferences(private val context: Context) {
         val PINNED_PACKAGES = stringSetPreferencesKey("pinned_packages")
         val CUSTOM_PINNED_ORDER = stringPreferencesKey("custom_pinned_order")
         val HOME_FOLDERS_JSON = stringPreferencesKey("home_folders_json")
+        val NOTES_ORDER_IDS = stringPreferencesKey("notes_order_ids")
         val SHEF_GEMINI_API_KEY = stringPreferencesKey("shef_gemini_api_key")
         val SHEF_EARBUDS_NAME = stringPreferencesKey("shef_earbuds_name")
         val SHEF_EARBUDS_MAX_PCT = intPreferencesKey("shef_earbuds_max_pct")
@@ -68,6 +69,9 @@ class LauncherPreferences(private val context: Context) {
 
     val homeFolders: Flow<List<HomeFolder>> = context.dataStore.data
         .map { HomeFolderCodec.decode(it[Keys.HOME_FOLDERS_JSON]) }
+
+    val notesOrderIds: Flow<List<String>> = context.dataStore.data
+        .map { prefs -> prefs[Keys.NOTES_ORDER_IDS]?.split(",")?.filter { it.isNotBlank() }.orEmpty() }
 
     val shefGeminiApiKey: Flow<String> = context.dataStore.data
         .map { it[Keys.SHEF_GEMINI_API_KEY] ?: "" }
@@ -132,6 +136,10 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun saveHomeFolders(folders: List<HomeFolder>) {
         context.dataStore.edit { it[Keys.HOME_FOLDERS_JSON] = HomeFolderCodec.encode(folders) }
+    }
+
+    suspend fun saveNotesOrder(ids: List<String>) {
+        context.dataStore.edit { it[Keys.NOTES_ORDER_IDS] = ids.distinct().joinToString(",") }
     }
 
     suspend fun setShefGeminiApiKey(key: String) {

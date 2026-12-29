@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -52,8 +55,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,9 +67,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.personal.voidlauncher.config.CustomIconConfig
 import com.personal.voidlauncher.data.Note
 import com.personal.voidlauncher.data.NotesRepository
@@ -91,6 +102,7 @@ fun NotesPanelScreen(
     onDeleteForever: (String) -> Unit,
     onEmptyTrash: () -> Unit,
     onTogglePin: (Note) -> Unit,
+    onReorderNotes: (List<String>) -> Unit,
     onSaveReward: (RewardItem) -> Unit,
     onToggleClaimReward: (RewardItem) -> Unit,
     onDeleteReward: (String) -> Unit,
@@ -103,6 +115,7 @@ fun NotesPanelScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
 
     // Full-screen rich note editor (Today / Tomorrow / To Do + Formatting + Clock + Draw)
     if (editingNote != null) {
@@ -128,6 +141,18 @@ fun NotesPanelScreen(
     }
     val visibleNotes = remember(activeNotes, selectedTag) {
         if (selectedTag == null) activeNotes else activeNotes.filter { selectedTag in it.tags }
+    }
+
+    val listState = rememberLazyListState()
+    val localNotes = remember { mutableStateListOf<Note>() }
+    var draggingNoteId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(visibleNotes, draggingNoteId) {
+        if (draggingNoteId == null) {
+            localNotes.clear()
+            localNotes.addAll(visibleNotes)
+        }
     }
 
     Scaffold(
@@ -177,7 +202,7 @@ fun NotesPanelScreen(
                     Text(syncStatus.label, style = MaterialTheme.typography.labelMedium)
                 }
                 Text(
-                    text = "",
+                    text = if (selectedTag == null && localNotes.size > 1) "Hold to reorder" else "",
                     style = MaterialTheme.typography.labelMedium.copy(color = VoidColors.TextMuted.copy(alpha = 0.7f)),
                 )
             }
@@ -222,7 +247,7 @@ fun NotesPanelScreen(
                     }
                     Spacer(Modifier.height(14.dp))
 
-                    if (visibleNotes.isEmpty()) {
+                    if (localNotes.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
                                 text = "Tap + to open a Today / Tomorrow / To Do sheet.",
@@ -231,14 +256,67 @@ fun NotesPanelScreen(
                         }
                     } else {
                         LazyColumn(
+                            state = listState,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             contentPadding = PaddingValues(bottom = 96.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(selectedTag, activeNotes.size) {
+                                    if (selectedTag != null) return@pointerInput
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { offset ->
+                                            val hit = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                                                offset.y >= info.offset && offset.y <= info.offset + info.size
+                                            }
+                                            if (hit != null && hit.index in localNotes.indices) {
+                                                draggingNoteId = localNotes[hit.index].id
+                                                dragOffsetY = 0f
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            val currentId = draggingNoteId ?: return@detectDragGesturesAfterLongPress
+                                            change.consume()
+                                            dragOffsetY += dragAmount.y
+
+                                            val currentIndex = localNotes.indexOfFirst { it.id == currentId }
+                                            if (currentIndex == -1) return@detectDragGesturesAfterLongPress
+
+                                            val draggedInfo = listState.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.index == currentIndex } ?: return@detectDragGesturesAfterLongPress
+                                            val draggedCenter = draggedInfo.offset + dragOffsetY + draggedInfo.size / 2f
+
+                                            val targetInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                                                info.index != currentIndex &&
+                                                    info.index in localNotes.indices &&
+                                                    draggedCenter in info.offset.toFloat()..(info.offset + info.size).toFloat()
+                                            }
+
+                                            if (targetInfo != null) {
+                                                val moved = localNotes.removeAt(currentIndex)
+                                                localNotes.add(targetInfo.index, moved)
+                                                dragOffsetY += (draggedInfo.offset - targetInfo.offset).toFloat()
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            if (draggingNoteId != null) {
+                                                onReorderNotes(localNotes.map { it.id })
+                                            }
+                                            draggingNoteId = null
+                                            dragOffsetY = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggingNoteId = null
+                                            dragOffsetY = 0f
+                                        },
+                                    )
+                                },
                         ) {
-                            items(visibleNotes, key = { it.id }) { note ->
+                            itemsIndexed(localNotes, key = { _, it -> it.id }) { _, note ->
+                                val isDragging = draggingNoteId == note.id
                                 val dismissState = rememberSwipeToDismissBoxState(
                                     confirmValueChange = { value ->
-                                        if (value == SwipeToDismissBoxValue.EndToStart) {
+                                        if (value == SwipeToDismissBoxValue.EndToStart && draggingNoteId == null) {
                                             onMoveToTrash(note)
                                             scope.launch {
                                                 val res = snackbarHostState.showSnackbar(
@@ -257,6 +335,17 @@ fun NotesPanelScreen(
                                 SwipeToDismissBox(
                                     state = dismissState,
                                     enableDismissFromStartToEnd = false,
+                                    enableDismissFromEndToStart = draggingNoteId == null,
+                                    modifier = Modifier
+                                        .zIndex(if (isDragging) 1f else 0f)
+                                        .graphicsLayer {
+                                            if (isDragging) {
+                                                translationY = dragOffsetY
+                                                scaleX = 1.02f
+                                                scaleY = 1.02f
+                                                alpha = 0.96f
+                                            }
+                                        },
                                     backgroundContent = {
                                         val bg by animateColorAsState(
                                             if (dismissState.targetValue == SwipeToDismissBoxValue.EndToStart) {

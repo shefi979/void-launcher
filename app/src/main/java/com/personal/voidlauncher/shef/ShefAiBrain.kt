@@ -9,7 +9,7 @@ import java.net.URL
 
 class ShefAiBrain(
     private val geminiApiKeyProvider: () -> String,
-    private val model: String = "gemini-2.5-flash",
+    private val model: String = "gemini-3.5-flash-lite",
 ) {
     private val systemPrompt = """
         You are Shef, a phone automation planner inside VoidLauncher.

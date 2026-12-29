@@ -521,7 +521,7 @@ class StealthAudioService : Service() {
                         )
                     }
                 }
-                delay(500L)
+                delay(250L)
             }
         }
     }

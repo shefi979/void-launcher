@@ -81,9 +81,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val showLabelsOnHome: StateFlow<Boolean> = prefs.showLabelsOnHome
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    val activeNotes: StateFlow<List<Note>> = notesRepo.allNotes
-        .map { list -> list.filterNot { it.isTrashed } }
+    val notesOrderIds: StateFlow<List<String>> = prefs.notesOrderIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeNotes: StateFlow<List<Note>> = combine(notesRepo.allNotes, notesOrderIds) { list, orderIds ->
+        val active = list.filterNot { it.isTrashed }
+        if (orderIds.isEmpty()) {
+            active
+        } else {
+            val rank = orderIds.withIndex().associate { it.value to it.index }
+            active.sortedWith(
+                compareByDescending<Note> { it.isPinned }
+                    .thenBy { rank[it.id] ?: Int.MAX_VALUE }
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val trashedNotes: StateFlow<List<Note>> = notesRepo.allNotes
         .map { list ->
@@ -273,6 +285,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun togglePinNote(note: Note) {
         viewModelScope.launch { notesRepo.togglePin(note) }
+    }
+
+    fun saveNotesOrder(orderedIds: List<String>) {
+        viewModelScope.launch { prefs.saveNotesOrder(orderedIds) }
     }
 
     // --- Rewards ---

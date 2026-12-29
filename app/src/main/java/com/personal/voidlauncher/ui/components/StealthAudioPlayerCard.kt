@@ -21,12 +21,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,22 +62,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.personal.voidlauncher.service.LrcLibFetcher
+import com.personal.voidlauncher.service.LrcParser
 import com.personal.voidlauncher.service.StealthAudioService
 import com.personal.voidlauncher.ui.theme.VoidColors
 import com.personal.voidlauncher.ui.theme.relaxedPressable
+import kotlinx.coroutines.launch
 
 @Composable
 fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val state by StealthAudioService.state.collectAsStateWithLifecycle()
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -93,6 +103,14 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
     var lyricsExpanded by remember { mutableStateOf(false) }
     var showLyricsEditor by remember { mutableStateOf(false) }
     var savedLyrics by remember { mutableStateOf("") }
+    var isFetchingLyrics by remember { mutableStateOf(false) }
+    var lyricsStatus by remember { mutableStateOf<String?>(null) }
+
+    val syncedLines = remember(savedLyrics) { LrcParser.parse(savedLyrics) }
+    val activeLyricIndex = remember(syncedLines, state.positionMs) {
+        LrcParser.findActiveIndex(syncedLines, state.positionMs)
+    }
+    val lyricsListState = rememberLazyListState()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -125,10 +143,47 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
     val isCurrentFav = currentUriStr.isNotEmpty() && currentUriStr in state.favorites
     val displayDurationMs = if (state.durationMs > 0L) state.durationMs else (currentTrack?.durationMs ?: 0L)
 
+    fun fetchLyricsOnline(expandOnSuccess: Boolean = true) {
+        val track = currentTrack ?: return
+        if (isFetchingLyrics) return
+        isFetchingLyrics = true
+        lyricsStatus = "Searching synced lyrics…"
+        scope.launch {
+            val res = LrcLibFetcher.fetchBest(track.title, displayDurationMs)
+            res.onSuccess { found ->
+                StealthAudioService.saveLyrics(context, currentUriStr, found.lyrics)
+                savedLyrics = found.lyrics
+                lyricsStatus = if (found.isSynced) "Synced • offline cached" else "Plain text • offline cached"
+                if (expandOnSuccess) lyricsExpanded = true
+            }.onFailure { err ->
+                lyricsStatus = when (err) {
+                    is NoSuchElementException -> "Not found — tap Edit to paste"
+                    else -> "Offline or error (${err.message ?: "failed"})"
+                }
+            }
+            isFetchingLyrics = false
+        }
+    }
+
     LaunchedEffect(currentUriStr) {
-        savedLyrics = if (currentUriStr.isNotEmpty()) {
-            StealthAudioService.getLyrics(context, currentUriStr)
-        } else ""
+        lyricsStatus = null
+        if (currentUriStr.isNotEmpty()) {
+            val cached = StealthAudioService.getLyrics(context, currentUriStr)
+            savedLyrics = cached
+            if (cached.isBlank() && currentTrack != null) {
+                fetchLyricsOnline(expandOnSuccess = false)
+            }
+        } else {
+            savedLyrics = ""
+        }
+    }
+
+    // Smoothly auto-scroll to active synced line like Spotify
+    LaunchedEffect(activeLyricIndex, lyricsExpanded, syncedLines.size) {
+        if (lyricsExpanded && syncedLines.isNotEmpty() && activeLyricIndex >= 0) {
+            val target = (activeLyricIndex - 1).coerceAtLeast(0)
+            runCatching { lyricsListState.animateScrollToItem(target) }
+        }
     }
 
     val headerLabel = when {
@@ -183,12 +238,15 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
                         )
                     }
                     IconButton(
-                        onClick = { showLyricsEditor = true },
+                        onClick = {
+                            if (savedLyrics.isNotBlank()) lyricsExpanded = !lyricsExpanded
+                            else showLyricsEditor = true
+                        },
                         modifier = Modifier.size(30.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Lyrics,
-                            contentDescription = "Add or edit lyrics",
+                            contentDescription = "Lyrics",
                             tint = if (savedLyrics.isNotBlank()) VoidColors.Accent else VoidColors.TextMuted,
                             modifier = Modifier.size(18.dp),
                         )
@@ -426,8 +484,8 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
             }
         }
 
-        // Inline collapsible Lyrics panel right below the player block
-        if (currentTrack != null && savedLyrics.isNotBlank()) {
+        // Inline Synced Lyrics panel right below the player block
+        if (currentTrack != null && (savedLyrics.isNotBlank() || isFetchingLyrics || lyricsStatus != null)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -450,10 +508,39 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (lyricsExpanded) "Hide lyrics" else "Show lyrics",
+                        text = when {
+                            isFetchingLyrics -> "Searching lyrics…"
+                            syncedLines.isNotEmpty() && lyricsExpanded -> "Synced lyrics (tap line to seek)"
+                            syncedLines.isNotEmpty() -> "Show synced lyrics"
+                            savedLyrics.isNotBlank() && lyricsExpanded -> "Hide lyrics"
+                            savedLyrics.isNotBlank() -> "Show lyrics"
+                            else -> lyricsStatus ?: "Lyrics"
+                        },
                         style = MaterialTheme.typography.labelMedium.copy(color = VoidColors.TextPrimary),
                         modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (isFetchingLyrics) {
+                        CircularProgressIndicator(
+                            color = VoidColors.Accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                    } else {
+                        IconButton(
+                            onClick = { fetchLyricsOnline(expandOnSuccess = true) },
+                            modifier = Modifier.size(26.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = "Auto-find synced lyrics",
+                                tint = VoidColors.Accent,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { showLyricsEditor = true },
                         modifier = Modifier.size(26.dp),
@@ -465,23 +552,51 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
                             modifier = Modifier.size(15.dp),
                         )
                     }
-                    Icon(
-                        imageVector = if (lyricsExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                        contentDescription = if (lyricsExpanded) "Close lyrics" else "Open lyrics",
-                        tint = VoidColors.TextMuted,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    if (savedLyrics.isNotBlank()) {
+                        Icon(
+                            imageVector = if (lyricsExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = if (lyricsExpanded) "Close lyrics" else "Open lyrics",
+                            tint = VoidColors.TextMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
-                AnimatedVisibility(visible = lyricsExpanded) {
-                    Text(
-                        text = savedLyrics,
-                        style = MaterialTheme.typography.bodyMedium.copy(color = VoidColors.TextPrimary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp)
-                            .heightIn(max = 220.dp)
-                            .verticalScroll(rememberScrollState()),
-                    )
+                AnimatedVisibility(visible = lyricsExpanded && savedLyrics.isNotBlank()) {
+                    if (syncedLines.isNotEmpty()) {
+                        LazyColumn(
+                            state = lyricsListState,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 10.dp)
+                                .heightIn(max = 220.dp),
+                        ) {
+                            itemsIndexed(syncedLines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
+                                val isActive = idx == activeLyricIndex
+                                Text(
+                                    text = line.text,
+                                    color = if (isActive) VoidColors.Accent else VoidColors.TextMuted,
+                                    fontSize = if (isActive) 15.sp else 13.sp,
+                                    fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { StealthAudioService.seekTo(context, line.timeMs) }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = savedLyrics,
+                            style = MaterialTheme.typography.bodyMedium.copy(color = VoidColors.TextPrimary),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp)
+                                .heightIn(max = 220.dp)
+                                .verticalScroll(rememberScrollState()),
+                        )
+                    }
                 }
             }
         }
@@ -496,26 +611,40 @@ fun StealthAudioPlayerCard(modifier: Modifier = Modifier) {
             shape = RoundedCornerShape(VoidColors.SheetRadius),
             title = { Text(if (showTitles) currentTrack.title else "Lyrics") },
             text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    placeholder = { Text("Paste or write lyrics offline…") },
-                    minLines = 6,
-                    maxLines = 12,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = VoidColors.Accent,
-                        unfocusedBorderColor = VoidColors.Border,
-                        focusedTextColor = VoidColors.TextPrimary,
-                        unfocusedTextColor = VoidColors.TextPrimary,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        enabled = !isFetchingLyrics,
+                        onClick = {
+                            showLyricsEditor = false
+                            fetchLyricsOnline(expandOnSuccess = true)
+                        },
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, null, tint = VoidColors.Accent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Auto-find synced lyrics (LRCLIB)", color = VoidColors.Accent)
+                    }
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        placeholder = { Text("Paste [mm:ss.xx] LRC or plain lyrics…") },
+                        minLines = 6,
+                        maxLines = 12,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = VoidColors.Accent,
+                            unfocusedBorderColor = VoidColors.Border,
+                            focusedTextColor = VoidColors.TextPrimary,
+                            unfocusedTextColor = VoidColors.TextPrimary,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     StealthAudioService.saveLyrics(context, currentUriStr, draft)
                     savedLyrics = draft
+                    lyricsStatus = if (LrcParser.isSynced(draft)) "Synced lyrics saved" else null
                     if (draft.isNotBlank()) lyricsExpanded = true
                     showLyricsEditor = false
                 }) {
