@@ -12,6 +12,7 @@ import kotlin.math.roundToInt
 
 /**
  * Fake Bluetooth qulaqcıq qoşulanda səsi avtomatik seçilmiş maksimum faizə (məs. 45%) kilidləyir.
+ * Batareya üçün: ContentObserver yalnız limit aktiv + hədəf qulaqcıq qoşulu olanda qeydiyyatdan keçir.
  */
 class ShefVolumeLimiter(private val context: Context) {
 
@@ -23,6 +24,7 @@ class ShefVolumeLimiter(private val context: Context) {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile var isTargetConnected: Boolean = false
         private set
+    private var observerRegistered = false
 
     private val deviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refresh()
@@ -37,17 +39,30 @@ class ShefVolumeLimiter(private val context: Context) {
 
     fun start() {
         audio.registerAudioDeviceCallback(deviceCallback, handler)
-        context.contentResolver.registerContentObserver(
-            Settings.System.CONTENT_URI,
-            true,
-            volumeObserver,
-        )
         refresh()
     }
 
     fun stop() {
         runCatching { audio.unregisterAudioDeviceCallback(deviceCallback) }
+        unregisterObserver()
+    }
+
+    private fun registerObserver() {
+        if (observerRegistered) return
+        runCatching {
+            context.contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                volumeObserver,
+            )
+            observerRegistered = true
+        }
+    }
+
+    private fun unregisterObserver() {
+        if (!observerRegistered) return
         runCatching { context.contentResolver.unregisterContentObserver(volumeObserver) }
+        observerRegistered = false
     }
 
     fun updateConfig(enabled: Boolean, deviceNameSubstring: String, maxPercent: Int) {
@@ -67,7 +82,12 @@ class ShefVolumeLimiter(private val context: Context) {
             if (!isBt) return@any false
             filter.isEmpty() || dev.productName.toString().contains(filter, ignoreCase = true)
         }
-        if (enabled && isTargetConnected) enforceCap()
+        if (enabled && isTargetConnected) {
+            registerObserver()
+            enforceCap()
+        } else {
+            unregisterObserver()
+        }
     }
 
     fun enforceCap() {

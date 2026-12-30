@@ -66,7 +66,7 @@ fun StealthMediaControlsCard(modifier: Modifier = Modifier) {
             activeController = ctrl
             val state = ctrl?.playbackState?.state
             isPlaying = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
-            delay(1000L)
+            delay(2500L)
         }
     }
 

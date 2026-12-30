@@ -81,6 +81,7 @@ class VolumeAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         isRunning = true
+        ShefStepRunner.attach(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
@@ -411,7 +412,7 @@ class VolumeAccessibilityService : AccessibilityService() {
         isRunning = false
         volumeLimiter?.stop()
         volumeLimiter = null
-        ShefStepRunner.stop()
+        ShefStepRunner.detach()
         removeOverlay()
         scope.cancel()
         super.onDestroy()

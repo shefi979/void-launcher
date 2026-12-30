@@ -148,7 +148,7 @@ fun ShefSheet(
     }
 
     val quickChips = listOf(
-        "Favori mahnılar",
+        "Favorit mahnılar",
         "Bugünkü işlər",
         "Status",
         "Stopwatch",
@@ -527,7 +527,7 @@ fun ShefSheet(
                 if (messages.isEmpty()) {
                     item {
                         Text(
-                            text = "Oflayn nümunələr: \"favori mahnıları oxut\", \"mahnını dəyiş\", \"status\", \"20% of 500\", \"bugünkü işlər\", \"5 dəqiqəlik taymer\", \"kömək\"",
+                            text = "Oflayn nümunələr (AZ / EN): \"favorit mahnıları oxut\", \"play favorites\", \"status\", \"20% of 500\", \"bugünkü işlər\", \"battery\", \"kömək\"",
                             color = pal.textSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(vertical = 8.dp),

@@ -67,80 +67,151 @@ data class LyricsFetchResult(
 
 /**
  * Pulsuz, API açarı tələb etməyən LRCLIB bazasından sinxron (.lrc) mahnı sözləri tapır.
- * Tapıldıqdan sonra StealthAudioService-də oflayn yadda saxlanılır.
+ * - Multi-step fallback: tam ad -> track hissəsi -> boşluqsuz artist/ad variantı
+ *   ("Group love - Tongue Tied" kimi fayl adlarını da tapmaq üçün).
+ * - Ciddi duration (±8 san) + token uyğunluğu yoxlaması: yanlış versiyanın
+ *   zamanlamasının sürüşməsinin qarşısını alır.
  */
 object LrcLibFetcher {
 
+    private const val MAX_SYNCED_DURATION_DIFF_SEC = 8.0
+
     suspend fun fetchBest(rawTitle: String, durationMs: Long): Result<LyricsFetchResult> =
         withContext(Dispatchers.IO) {
-            val query = cleanQuery(rawTitle)
-            if (query.isBlank()) {
+            val queries = buildSearchQueries(rawTitle)
+            if (queries.isEmpty()) {
                 return@withContext Result.failure(IllegalArgumentException("Boş mahnı adı."))
             }
 
-            try {
-                val uri = Uri.Builder()
-                    .scheme("https")
-                    .authority("lrclib.net")
-                    .appendPath("api")
-                    .appendPath("search")
-                    .appendQueryParameter("q", query)
-                    .build()
-                    .toString()
+            val targetSec = if (durationMs > 0L) durationMs / 1000.0 else -1.0
+            val titleTokens = significantTokens(cleanQuery(rawTitle))
 
-                val conn = (URL(uri).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 8000
-                    readTimeout = 10000
-                    setRequestProperty("User-Agent", "VoidLauncher/4.9 (Android)")
-                }
+            var bestSynced: Pair<Double, LyricsFetchResult>? = null
+            var bestPlain: Pair<Double, LyricsFetchResult>? = null
+            var lastError: Exception? = null
 
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    return@withContext Result.failure(IllegalStateException("HTTP $code"))
-                }
+            for (query in queries) {
+                try {
+                    val arr = searchApi(query) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val synced = obj.optString("syncedLyrics").trim()
+                        val plain = obj.optString("plainLyrics").trim()
+                        val dur = obj.optDouble("duration", -1.0)
+                        val trackName = obj.optString("trackName").trim()
+                        val artistName = obj.optString("artistName").trim()
+                        val label = listOf(artistName, trackName).filter { it.isNotBlank() }.joinToString(" - ")
 
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val arr = JSONArray(body)
-                if (arr.length() == 0) {
-                    return@withContext Result.failure(NoSuchElementException("Tapılmadı"))
-                }
-
-                val targetSec = if (durationMs > 0L) durationMs / 1000.0 else -1.0
-
-                var bestSynced: Pair<Double, LyricsFetchResult>? = null
-                var bestPlain: Pair<Double, LyricsFetchResult>? = null
-
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val synced = obj.optString("syncedLyrics").trim()
-                    val plain = obj.optString("plainLyrics").trim()
-                    val dur = obj.optDouble("duration", -1.0)
-                    val trackName = obj.optString("trackName").trim()
-                    val artistName = obj.optString("artistName").trim()
-                    val label = listOf(artistName, trackName).filter { it.isNotBlank() }.joinToString(" - ")
-
-                    val score = if (targetSec > 0 && dur > 0) abs(targetSec - dur) else i.toDouble()
-
-                    if (synced.isNotEmpty() && LrcParser.isSynced(synced)) {
-                        if (bestSynced == null || score < bestSynced.first) {
-                            bestSynced = score to LyricsFetchResult(synced, true, label)
+                        val candidateTokens = significantTokens("$artistName $trackName")
+                        val tokenOverlap = if (titleTokens.isEmpty()) 1.0 else {
+                            titleTokens.count { it in candidateTokens }.toDouble() / titleTokens.size.toDouble()
                         }
-                    } else if (plain.isNotEmpty()) {
-                        if (bestPlain == null || score < bestPlain.first) {
-                            bestPlain = score to LyricsFetchResult(plain, false, label)
+                        // At least 1 matching word (or >=40% when multi-word) required for safety
+                        if (titleTokens.isNotEmpty() && tokenOverlap < 0.40) continue
+
+                        val durDiff = if (targetSec > 0 && dur > 0) abs(targetSec - dur) else -1.0
+                        val score = (if (durDiff >= 0) durDiff else i.toDouble()) - (tokenOverlap * 3.0)
+
+                        if (synced.isNotEmpty() && LrcParser.isSynced(synced)) {
+                            // Never accept synced lyrics whose duration is >8s off (prevents wrong-version drift)
+                            if (durDiff < 0 || durDiff <= MAX_SYNCED_DURATION_DIFF_SEC) {
+                                if (bestSynced == null || score < bestSynced.first) {
+                                    bestSynced = score to LyricsFetchResult(synced, true, label)
+                                }
+                            }
+                        }
+                        if (plain.isNotEmpty()) {
+                            // Plain lyrics don't drift timestamps, so wider match is safe as fallback
+                            if (bestPlain == null || score < bestPlain.first) {
+                                bestPlain = score to LyricsFetchResult(plain, false, label)
+                            }
                         }
                     }
+
+                    // If we found a duration-verified synced match, stop early
+                    if (bestSynced != null) break
+                } catch (e: Exception) {
+                    lastError = e
                 }
+            }
 
-                val winner = bestSynced?.second ?: bestPlain?.second
-                    ?: return@withContext Result.failure(NoSuchElementException("Mahnı sözü boşdur"))
-
+            val winner = bestSynced?.second ?: bestPlain?.second
+            if (winner != null) {
                 Result.success(winner)
-            } catch (e: Exception) {
-                Result.failure(e)
+            } else {
+                Result.failure(lastError ?: NoSuchElementException("Uyğun mahnı sözü tapılmadı"))
             }
         }
+
+    private fun searchApi(query: String): JSONArray? {
+        val uri = Uri.Builder()
+            .scheme("https")
+            .authority("lrclib.net")
+            .appendPath("api")
+            .appendPath("search")
+            .appendQueryParameter("q", query)
+            .build()
+            .toString()
+
+        val conn = (URL(uri).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 10000
+            setRequestProperty("User-Agent", "VoidLauncher/5.0 (Android)")
+        }
+
+        val code = conn.responseCode
+        if (code !in 200..299) return null
+
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val arr = JSONArray(body)
+        return if (arr.length() == 0) null else arr
+    }
+
+    /**
+     * Generates fallback queries so split/unusual filenames like
+     * "Group love - Tongue Tied.mp3" still find "Grouplove - Tongue Tied".
+     */
+    fun buildSearchQueries(rawTitle: String): List<String> {
+        val out = linkedSetOf<String>()
+        val full = cleanQuery(rawTitle)
+        if (full.isNotBlank()) out.add(full)
+
+        val strippedExt = rawTitle
+            .replace(Regex("""\.(mp3|m4a|wav|flac|ogg|aac)$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^\s*\d{1,3}\s*[-._)]\s*"""), "")
+            .trim()
+
+        // Track-only query when filename uses "Artist - Track"
+        val dashParts = strippedExt.split(Regex("""\s*[-–—]\s*"""), limit = 2)
+        if (dashParts.size == 2) {
+            val artistPart = cleanQuery(dashParts[0])
+            val trackPart = cleanQuery(dashParts[1])
+            if (trackPart.isNotBlank()) {
+                // Collapsed artist handles "Group love" -> "Grouplove"
+                val collapsedArtist = artistPart.replace(" ", "")
+                if (collapsedArtist.isNotBlank() && collapsedArtist != artistPart) {
+                    out.add("$collapsedArtist $trackPart")
+                }
+                out.add(trackPart)
+            }
+        } else {
+            // Try last 2-3 words if the full query was long and noisy
+            val words = full.split(" ").filter { it.isNotBlank() }
+            if (words.size >= 4) {
+                out.add(words.takeLast(2).joinToString(" "))
+            }
+        }
+
+        return out.toList()
+    }
+
+    fun significantTokens(text: String): Set<String> = text
+        .lowercase()
+        .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+        .split(Regex("""\s+"""))
+        .filter { it.length >= 2 }
+        .toSet()
 
     fun cleanQuery(rawTitle: String): String {
         return rawTitle
@@ -151,7 +222,7 @@ object LrcLibFetcher {
             .replace(Regex("""\b(www\.\S+|\S+\.(com|net|org|az|ru|tr))\b""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""\b(feat\.?|ft\.?)\s+.*$""", RegexOption.IGNORE_CASE), " ")
             .replace('_', ' ')
-            .replace(Regex("""\s*-\s*"""), " ")
+            .replace(Regex("""\s*[-–—]\s*"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
     }

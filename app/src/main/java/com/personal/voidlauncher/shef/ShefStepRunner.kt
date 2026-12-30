@@ -9,7 +9,7 @@ import android.view.accessibility.AccessibilityNodeInfo
  * VolumeAccessibilityService-in içindən çağırılır.
  * - Son ön plandakı tətbiqi izləyir ("bu tətbiqi sil" üçün)
  * - Yalnız allowlist-dəki AI tətbiqlərinə (Gemini / Claude) prompt yazıb göndərir
- * - İstəyə görə ekrandakı mətni oxuyur
+ * - Ekran mətnini yalnız lazım olanda (on-demand) oxuyur — batareya sərfiyyatı yoxdur.
  */
 object ShefStepRunner {
     @Volatile
@@ -20,12 +20,32 @@ object ShefStepRunner {
     var lastScreenText: String = ""
         private set
 
+    @Volatile
+    private var serviceRef: AccessibilityService? = null
+
     private sealed interface Step {
         data class WaitForPackage(val pkg: String, val deadlineMs: Long) : Step
         data class PasteAndSend(val pkg: String, val prompt: String, val deadlineMs: Long) : Step
     }
 
     private val queue = ArrayDeque<Step>()
+
+    fun attach(service: AccessibilityService) {
+        serviceRef = service
+    }
+
+    fun detach() {
+        serviceRef = null
+        stop()
+    }
+
+    /** On-demand screen read (only called when user asks a screen-aware question). */
+    fun readCurrentScreenText(maxChars: Int = 3500): String {
+        val svc = serviceRef ?: return lastScreenText
+        val text = runCatching { extractScreenText(svc, maxChars) }.getOrDefault("")
+        if (text.isNotBlank()) lastScreenText = text
+        return text
+    }
 
     fun queuePromptToAiApp(targetPackage: String, prompt: String, timeoutMs: Long = 10_000L): Boolean {
         if (!ShefAllowlist.isAiAppAllowed(targetPackage)) return false
@@ -46,12 +66,10 @@ object ShefStepRunner {
     }
 
     fun onEvent(service: AccessibilityService, event: AccessibilityEvent?) {
+        serviceRef = service
         val pkg = event?.packageName?.toString()
         if (!pkg.isNullOrBlank() && pkg != service.packageName) {
             lastForegroundPackage = pkg
-            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                runCatching { lastScreenText = extractScreenText(service) }
-            }
         }
 
         val step = synchronized(queue) { queue.firstOrNull() } ?: return

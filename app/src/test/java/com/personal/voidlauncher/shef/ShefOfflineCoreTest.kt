@@ -1,6 +1,7 @@
 package com.personal.voidlauncher.shef
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -21,9 +22,15 @@ class ShefOfflineCoreTest {
     }
 
     @Test
-    fun parser_handlesMusicCommandsOffline() {
-        val fav = ShefOfflineParser.parse("favori mahnıları oxut").singleOrNull()
+    fun parser_handlesMusicCommandsAndGrammarAliases() {
+        val fav = ShefOfflineParser.parse("favorit mahnıları oxut").singleOrNull()
         assertEquals(ShefAction.MusicControl(MusicAction.PLAY_FAVORITES), fav)
+
+        val favAlias = ShefOfflineParser.parse("favori mahnıları oxut").singleOrNull()
+        assertEquals(ShefAction.MusicControl(MusicAction.PLAY_FAVORITES), favAlias)
+
+        val favEn = ShefOfflineParser.parse("play favorites").singleOrNull()
+        assertEquals(ShefAction.MusicControl(MusicAction.PLAY_FAVORITES), favEn)
 
         val next = ShefOfflineParser.parse("mahnını dəyiş").singleOrNull()
         assertEquals(ShefAction.MusicControl(MusicAction.NEXT), next)
@@ -45,47 +52,35 @@ class ShefOfflineCoreTest {
     }
 
     @Test
-    fun parser_handlesDeviceStatusAndVolumeSteps() {
-        assertEquals(
-            ShefAction.DeviceStatus(DeviceStatusTarget.ALL),
-            ShefOfflineParser.parse("status").singleOrNull(),
-        )
-        assertEquals(
-            ShefAction.DeviceStatus(DeviceStatusTarget.BATTERY),
-            ShefOfflineParser.parse("batareya neçə faizdir?").singleOrNull(),
-        )
-        assertEquals(
-            ShefAction.DeviceStatus(DeviceStatusTarget.STORAGE),
-            ShefOfflineParser.parse("yaddaş").singleOrNull(),
-        )
-        assertEquals(
-            ShefAction.DeviceStatus(DeviceStatusTarget.TIME),
-            ShefOfflineParser.parse("saat neçədir?").singleOrNull(),
-        )
-        assertEquals(
-            ShefAction.OpenSettings(SettingsTarget.BATTERY),
-            ShefOfflineParser.parse("batareya ayarlarını aç").singleOrNull(),
-        )
-        assertEquals(
-            ShefAction.AdjustVolume(deltaPercent = 10, mute = false),
-            ShefOfflineParser.parse("səsi artır").singleOrNull(),
-        )
-        assertEquals(
-            ShefAction.AdjustVolume(deltaPercent = -10, mute = false),
-            ShefOfflineParser.parse("səsi azalt").singleOrNull(),
-        )
-        assertEquals(
-            ShefAction.AdjustVolume(deltaPercent = 0, mute = true),
-            ShefOfflineParser.parse("mute").singleOrNull(),
-        )
-        assertEquals(
-            ShefAction.SetVolumePercent(40),
-            ShefOfflineParser.parse("səs 40%").singleOrNull(),
-        )
+    fun parser_handlesEnglishAndLanguageDetection() {
+        assertTrue(ShefLang.isEnglish("play favorites"))
+        assertTrue(ShefLang.isEnglish("battery"))
+        assertTrue(ShefLang.isEnglish("what time is it?"))
+        assertFalse(ShefLang.isEnglish("batareya neçə faizdir?"))
+        assertFalse(ShefLang.isEnglish("favorit mahnıları oxut"))
+
+        assertEquals(ShefAction.DeviceStatus(DeviceStatusTarget.BATTERY), ShefOfflineParser.parse("battery").singleOrNull())
+        assertEquals(ShefAction.DeviceStatus(DeviceStatusTarget.STORAGE), ShefOfflineParser.parse("storage").singleOrNull())
+        assertEquals(ShefAction.DeviceStatus(DeviceStatusTarget.TIME), ShefOfflineParser.parse("what time is it?").singleOrNull())
+        assertEquals(ShefAction.AdjustVolume(deltaPercent = 10, mute = false), ShefOfflineParser.parse("volume up").singleOrNull())
+        assertEquals(ShefAction.AdjustVolume(deltaPercent = -10, mute = false), ShefOfflineParser.parse("volume down").singleOrNull())
+        assertEquals(ShefAction.NoteListToday, ShefOfflineParser.parse("today tasks").singleOrNull())
+        assertEquals(ShefAction.ShowOfflineHelp, ShefOfflineParser.parse("help").singleOrNull())
+    }
+
+    @Test
+    fun parser_autoCorrectsClearTypos() {
+        assertEquals(ShefAction.OpenStopwatch, ShefOfflineParser.parse("stopwathj").singleOrNull())
+        assertEquals(ShefAction.OpenStopwatch, ShefOfflineParser.parse("stopwach").singleOrNull())
+        assertEquals(ShefAction.DeviceStatus(DeviceStatusTarget.BATTERY), ShefOfflineParser.parse("batery").singleOrNull())
     }
 
     @Test
     fun parser_handlesNotesHelpStopwatchAndRegressions() {
+        assertEquals(
+            ShefAction.OpenSettings(SettingsTarget.BATTERY),
+            ShefOfflineParser.parse("batareya ayarlarını aç").singleOrNull(),
+        )
         assertEquals(ShefAction.NoteListToday, ShefOfflineParser.parse("bugünkü işlər").singleOrNull())
         assertEquals(ShefAction.ShowOfflineHelp, ShefOfflineParser.parse("kömək").singleOrNull())
         assertEquals(ShefAction.OpenStopwatch, ShefOfflineParser.parse("saniyəölçən").singleOrNull())

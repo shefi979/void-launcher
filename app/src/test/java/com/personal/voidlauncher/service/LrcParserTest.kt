@@ -52,4 +52,12 @@ class LrcParserTest {
         val cleaned = LrcLibFetcher.cleanQuery("Artist_-_Track_Name (Official Audio) [4K]")
         assertEquals("Artist Track Name", cleaned)
     }
+
+    @Test
+    fun buildSearchQueries_handlesSplitArtistNames() {
+        val queries = LrcLibFetcher.buildSearchQueries("Group love - Tongue Tied.mp3")
+        assertTrue(queries.contains("Group love Tongue Tied"))
+        assertTrue(queries.contains("Grouplove Tongue Tied"))
+        assertTrue(queries.contains("Tongue Tied"))
+    }
 }

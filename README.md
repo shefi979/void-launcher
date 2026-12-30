@@ -2,7 +2,7 @@
 
 I built **VoidLauncher** for my own phone because I wanted a calmer home screen without clutter, lock-screen media cards, or bloated menus. It combines a 3-page Android launcher (Notes, Home, Notifications) with a local audio player that supports synced lyrics and **Shef**, a lightweight hybrid assistant for quick phone actions. Built with **Kotlin**, **Jetpack Compose**, and **Material 3** — **Gemini ilə hazırlanıb**.
 
-**Version:** `v5.0.0` (`versionCode = 25`) · **Package:** `com.personal.voidlauncher` · **SDK:** `minSdk 26` / `targetSdk 35` / `compileSdk 35`
+**Version:** `v5.0.1` (`versionCode = 26`) · **Package:** `com.personal.voidlauncher` · **SDK:** `minSdk 26` / `targetSdk 35` / `compileSdk 35`
 
 ## Screenshots
 

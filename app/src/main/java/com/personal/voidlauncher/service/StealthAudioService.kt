@@ -565,17 +565,24 @@ class StealthAudioService : Service() {
 
     private fun startProgressTicker() {
         progressJob?.cancel()
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
         progressJob = scope.launch {
             while (isActive) {
-                player?.let { mp ->
-                    if (mp.isPlaying) {
-                        _state.value = _state.value.copy(
-                            positionMs = mp.currentPosition.toLong(),
-                            durationMs = mp.duration.toLong().coerceAtLeast(0L),
-                        )
+                val interactive = pm?.isInteractive ?: true
+                if (interactive) {
+                    player?.let { mp ->
+                        if (mp.isPlaying) {
+                            _state.value = _state.value.copy(
+                                positionMs = mp.currentPosition.toLong(),
+                                durationMs = mp.duration.toLong().coerceAtLeast(0L),
+                            )
+                        }
                     }
+                    delay(500L)
+                } else {
+                    // Screen is off: MediaPlayer plays in hardware; avoid waking UI/StateFlow
+                    delay(1500L)
                 }
-                delay(250L)
             }
         }
     }

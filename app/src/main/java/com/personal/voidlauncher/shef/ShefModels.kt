@@ -35,9 +35,14 @@ sealed interface ShefAction {
     // Oflayn cihaz statusu (0 əlavə icazə)
     data class DeviceStatus(val target: DeviceStatusTarget) : ShefAction
 
-    // Oflayn kalkulyator / kömək
+    // Oflayn kalkulyator / kömək / typo təklifi
     data class QuickCalc(val expression: String, val result: String) : ShefAction
     data object ShowOfflineHelp : ShefAction
+    data class SuggestCommand(
+        val label: String,
+        val target: ShefAction,
+        val isEnglish: Boolean = false,
+    ) : ShefAction
 
     // Ağıllı Mesaj (yalnız WhatsApp / Telegram — SMS yoxdur, AccessibilityService yoxdur)
     data class DraftMessage(
