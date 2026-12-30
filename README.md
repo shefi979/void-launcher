@@ -6,11 +6,10 @@ I built **VoidLauncher** for my own phone because I wanted a calmer home screen 
 
 ## Screenshots
 
-<!-- Add 2-3 phone screenshots into docs/screenshots/ and uncomment or keep the filenames below -->
 <p align="center">
-  <img src="docs/screenshots/home.png" width="240" alt="Home screen" />
-  <img src="docs/screenshots/notes.png" width="240" alt="Void Notes" />
-  <img src="docs/screenshots/audio.png" width="240" alt="Audio player and synced lyrics" />
+  <img src="docs/screenshots/notes.jpg" width="240" alt="Void Notes" />
+  <img src="docs/screenshots/audio.jpg" width="240" alt="Audio player and synced lyrics" />
+  <img src="docs/screenshots/shef.jpg" width="240" alt="Shef offline assistant" />
 </p>
 
 ## What It Does
